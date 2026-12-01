@@ -4033,7 +4033,7 @@ def selftest() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         page = Path(tmp) / "page.js"
         page.write_text(js, encoding="utf-8")
-        r = subprocess.run([node, "--check", str(page)], capture_output=True, text=True)
+        r = subprocess.run([node, "--check", str(page)], capture_output=True, text=True, encoding="utf-8")
         chk(r.returncode == 0, "the page's script parses" + (": " + r.stderr.strip()[:300] if r.returncode else ""))
         a = js.index("// ---- page rules (")
         b = js.index("// ---- end page rules", a)
@@ -4069,7 +4069,7 @@ console.log(JSON.stringify(out));
 """)
         t = Path(tmp) / "rules.js"
         t.write_text(rules, encoding="utf-8")
-        r = subprocess.run([node, str(t)], capture_output=True, text=True)
+        r = subprocess.run([node, str(t)], capture_output=True, text=True, encoding="utf-8")
         got = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
         chk(got is not None, "the page rules run" + ("" if got is not None else ": " + r.stderr.strip()[:300]))
         if got is not None:
@@ -4121,7 +4121,7 @@ console.log(JSON.stringify(out));
 """
         t = Path(tmp) / "start.js"
         t.write_text(st, encoding="utf-8")
-        r = subprocess.run([node, str(t)], capture_output=True, text=True)
+        r = subprocess.run([node, str(t)], capture_output=True, text=True, encoding="utf-8")
         got = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
         chk(got is not None, "the Start of the game code runs" + ("" if got is not None else ": " + r.stderr.strip()[:300]))
         if got is not None:

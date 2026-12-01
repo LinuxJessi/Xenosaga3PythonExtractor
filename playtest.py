@@ -1509,6 +1509,7 @@ def selftest() -> int:
         check(info.compress_type == ZSTD, "rewritten entry is zstd")
         check(state_read(td / "c.p2s") == bytes(m2), "rewritten state reads back")
         check(z.read("Screenshot.png") == b"png", "other entries copied byte for byte")
+        z.close()                         # Windows: an open file cannot be replaced later
         check(zs is not None, "zstandard importable")
         check(object_of_row("sb:cf/us/1010.sb#0003") == "cf\\us\\1010.sb", "row id -> object")
         check(map_of_row("sb:cf/us/8010.sb#0003") == 8010 and map_of_row("mnu:mnu/us/menutext.txd#0410") is None,
