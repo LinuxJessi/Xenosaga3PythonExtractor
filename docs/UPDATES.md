@@ -5,6 +5,25 @@ to benefit from it. (Same convention as the Xenosaga I kit's
 `docs/UPDATES.md`; this file starts with the first improvement run ported
 back from that project.)
 
+## 2026-12-01 — Play in PCSX2: recording checkpoints works; undub seen in the game
+
+* **Recording checkpoints works now.** "Record while I play" and "Take a
+  checkpoint now" stopped at once: three calls of the PCSX2 connection had
+  slipped out of their place in the code. Fixed, with a self-test that would
+  have caught it.
+* **Recording waits for the game.** It can be started together with PCSX2:
+  it waits while the BIOS starts and saves once you walk a new map (not on
+  its title or "story so far" screen). Checkpoint names show the map number
+  (`map 3f2` = map 1010) instead of a longer number with the entry point
+  glued on.
+* **Seen in PCSX2:** a checkpoint recorded on the USA disc, brought up to
+  date by the kit and opened on a French build, shows the French Options
+  menu (Sortie audio, Sous-titres, Vibrations).
+* **Undub seen in the game:** the USA Disc 1 with the Japanese voices and
+  movies boots, plays the opening movie with the English caption and the
+  first scene; the Japanese voice stream of that scene
+  (`snd/adx/evt/s000100.adx`) is the one in memory, the USA one is not.
+
 ## 2026-11-30 — Play in PCSX2: see a line in the game
 
 * **▶ In game** on a line (and **▶ Play in PCSX2…** in the Build drawer)

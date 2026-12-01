@@ -83,7 +83,7 @@ if str(ROOT) not in sys.path:
 # ===========================================================================
 
 GAME = "Xenosaga Episode III"
-MAP_ID_ADDR = 0x003E46B8          # u32 current map id (flag-capture, every USA state measured)
+MAP_ID_ADDR = 0x003E46B8          # u16 current map id; the u16 after it is the entry point (-1 once settled)
 INDEX_NAMES = {0: "X3.00", 1: "X3.10", 2: "X3.20"}
 # known fixed buffers (from the decomp): object -> (RAM address, size)
 KNOWN_BUFFERS = {"mnu\\us\\menutext.txd": (0x003C35C0, 0x4000)}     # gBufferArena
@@ -608,7 +608,7 @@ class Store:
                 return None
             self.dir.mkdir(parents=True, exist_ok=True)
             mem = state_read(src)
-            mp = struct.unpack_from("<I", mem, MAP_ID_ADDR)[0] if MAP_ID_ADDR else None
+            mp = struct.unpack_from("<H", mem, MAP_ID_ADDR)[0] if MAP_ID_ADDR else None
             disc = disc_of(mem, discs or {})
             taken = datetime.fromtimestamp(src.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
             n = 1 + max([int(c["file"][:4]) for c in items if c.get("file", "")[:4].isdigit()] or [0])
@@ -825,6 +825,10 @@ class PineError(RuntimeError):
     pass
 
 
+class PineRefused(PineError):
+    """PCSX2 answered but would not do it: no game is running yet (BIOS, boot)."""
+
+
 class Pine:
     def __init__(self, port: int = 28011, timeout: float = 3.0):
         self.sock = None
@@ -863,7 +867,7 @@ class Pine:
         size, = struct.unpack("<I", self._recv(4))
         body = self._recv(size - 4)
         if not body or body[0] != 0:
-            raise PineError("PCSX2 refused the request")
+            raise PineRefused("PCSX2 refused the request")
         return body[1:]
 
     def _recv(self, n: int) -> bytes:
@@ -896,6 +900,17 @@ class Pine:
         struct.pack_into("<I", mem, SLOTS + 4 * idx, self.read32(SLOTS + 4 * idx))
         return mem
 
+    def game_id(self) -> str:
+        b = self._rt(b"\x0c")
+        n, = struct.unpack("<I", b[:4])
+        return b[4:4 + n].rstrip(b"\0").decode("utf-8", "replace")
+
+    def status(self) -> int:              # 0 running, 1 paused, 2 shutdown
+        return struct.unpack("<I", self._rt(b"\x0f")[:4])[0]
+
+    def save_state(self, slot: int) -> None:
+        self._rt(struct.pack("<BB", 9, slot))
+
 
 def warp_live(pine: "Pine", target: int) -> bool:
     """The same request, written into the running game (the slot last)."""
@@ -911,17 +926,6 @@ def warp_live(pine: "Pine", target: int) -> bool:
     pine.write32(SLOT_ARG, 1)
     pine.write32(SLOTS + 4 * idx, MAP_LOAD)
     return True
-
-    def game_id(self) -> str:
-        b = self._rt(b"\x0c")
-        n, = struct.unpack("<I", b[:4])
-        return b[4:4 + n].rstrip(b"\0").decode("utf-8", "replace")
-
-    def status(self) -> int:              # 0 running, 1 paused, 2 shutdown
-        return struct.unpack("<I", self._rt(b"\x0f")[:4])[0]
-
-    def save_state(self, slot: int) -> None:
-        self._rt(struct.pack("<BB", 9, slot))
 
 
 RECORD_SLOT = 10          # PCSX2's F1/F3 slots are 1-10 in the menus; the kit's saves go here
@@ -990,24 +994,32 @@ class Recorder:
         return bool(self.thread and self.thread.is_alive())
 
     def _run(self):
-        try:
-            pine = Pine()
-        except PineError as e:
-            self.error = str(e)
-            return
+        pine, end = None, time.time() + 90           # PCSX2 may still be starting: its socket comes up late
+        while pine is None:
+            try:
+                pine = Pine()
+            except PineError as e:
+                if self.stop.is_set() or time.time() > end:
+                    self.error = str(e)
+                    return
+                self.stop.wait(1.0)
         try:
             cur, since = None, 0.0
             while not self.stop.is_set():
                 try:
                     st = pine.status()
-                    mp = pine.read32(MAP_ID_ADDR)
+                    mp = pine.read16(MAP_ID_ADDR)
+                except PineRefused:                 # up, but no game running yet: wait for it
+                    self.stop.wait(1.0)
+                    continue
                 except (PineError, OSError) as e:
                     self.error = f"PCSX2 stopped answering: {e}"
                     return
                 now = time.time()
                 if mp != cur:
                     cur, since = mp, now
-                elif st == 0 and mp and mp != self.last_map and now - since >= self.settle:
+                elif (st == 0 and mp and mp != 0xFFFF and mp != self.last_map and now - since >= self.settle
+                      and in_field(pine.ram_view())):         # walking the map, not its title or story screen
                     try:
                         ent = checkpoint_now(self.store, self.serials, self.sigs, "recorder",
                                              f"map {mp:x}", self.exe, pine=pine)
@@ -1529,6 +1541,8 @@ def selftest() -> int:
         c, w = choose(FakeStore({}), items, lambda d: d == 2, "p", b"x", [])
         check(c is None and w == "none", "choose: no checkpoint for the disc")
         check(st.load() == [], "empty store")
+    check(all(callable(getattr(Pine, m, None)) for m in ("game_id", "status", "save_state", "read32", "write32")),
+          "PINE client has every call the recorder and checkpoints use")
     print("playtest selftest:", "OK" if not fails else f"{fails} FAILED")
     return 1 if fails else 0
 
