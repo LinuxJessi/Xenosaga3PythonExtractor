@@ -1,4 +1,4 @@
-name: Build Windows release
+name: Build release (Windows and macOS)
 
 # Fires on:
 #   * git tag matching v*  (e.g. v0.2.0) — drafts a GitHub Release with the zip attached
@@ -202,3 +202,83 @@ jobs:
             Once Microsoft sees enough downloads of the exact same file, the
             warning disappears for everyone. We're tracking a code-signing
             cert; see `docs/security.md` in the zip for the long version.
+
+  # macOS: the two apps, each zipped on its own (ditto keeps the symlinks and
+  # exec bits inside the .app). ffmpeg and 7-Zip go in the extractor app's
+  # Contents/MacOS/tools/, where browse_bundle / iso_ops look first in a
+  # frozen build; the app is then signed again (ad hoc) so its seal holds.
+  build-macos:
+    runs-on: macos-latest
+    env:
+      PYTHON_VERSION: '3.13'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install requirements and PyInstaller
+        run: python -m pip install --upgrade pip -r requirements.txt pyinstaller
+
+      - name: Build with PyInstaller and run the bundles' self-tests
+        run: python build.py --clean --all
+
+      - name: Add portable ffmpeg and 7-Zip to the extractor app
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          T="dist/Xenosaga-III-Extractor.app/Contents/MacOS/tools"
+          mkdir -p "$T"
+          curl -sL -o /tmp/ffmpeg.zip "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip"
+          unzip -o -q /tmp/ffmpeg.zip -d "$T"
+          chmod +x "$T/ffmpeg"
+          "$T/ffmpeg" -version | head -1
+          url=$(gh api repos/ip7z/7zip/releases/latest --jq '.assets[] | select(.name | test("-mac\\.tar\\.xz$")) | .browser_download_url' | head -1)
+          test -n "$url"
+          curl -sL -o /tmp/7z-mac.tar.xz "$url"
+          mkdir -p /tmp/7z && tar -xJf /tmp/7z-mac.tar.xz -C /tmp/7z
+          cp /tmp/7z/7zz "$T/7zz" && chmod +x "$T/7zz"
+          "$T/7zz" | head -2
+          printf 'Portable binaries bundled with this release:\n  ffmpeg  from https://ffmpeg.martin-riedl.de (static arm64 build)\n  7zz     from %s (LGPL, (c) Igor Pavlov, https://github.com/ip7z/7zip)\nBoth are unmodified upstream binaries.\n' "$url" > "$T/TOOLS.txt"
+          codesign --force --deep --sign - "dist/Xenosaga-III-Extractor.app"
+          codesign --verify --deep "dist/Xenosaga-III-Extractor.app"
+
+      - name: Resolve version
+        id: ver
+        run: echo "version=$(python -c "import sys; sys.path.insert(0, '.'); from __init__ import __version__; print(__version__)")" >> "$GITHUB_OUTPUT"
+
+      - name: Create zips
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          mkdir "Xenosaga3-Extractor-macos" "Xenosaga3-Translation-Editor-macos"
+          mv "dist/Xenosaga-III-Extractor.app" "Xenosaga3-Extractor-macos/"
+          mv "dist/Xenosaga-III-Translation-Editor.app" "Xenosaga3-Translation-Editor-macos/"
+          ditto -c -k --keepParent "Xenosaga3-Extractor-macos" "Xenosaga3-Extractor-$V-macos.zip"
+          ditto -c -k --keepParent "Xenosaga3-Translation-Editor-macos" "Xenosaga3-Translation-Editor-$V-macos.zip"
+          echo "MAC_ZIPS<<EOF" >> "$GITHUB_ENV"
+          echo "Xenosaga3-Extractor-$V-macos.zip" >> "$GITHUB_ENV"
+          echo "Xenosaga3-Translation-Editor-$V-macos.zip" >> "$GITHUB_ENV"
+          echo "EOF" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Xenosaga3-macos
+          path: Xenosaga3-*-macos.zip
+          if-no-files-found: error
+
+      - name: Attach to GitHub Release (tag pushes only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: ${{ env.MAC_ZIPS }}
+          body: |
+            ### macOS: first launch
+
+            The apps are ad-hoc signed, not notarized. After unzipping, run
+            this once in Terminal on the unzipped folder:
+            `xattr -dr com.apple.quarantine Xenosaga3-Extractor-macos`
+            (or `Xenosaga3-Translation-Editor-macos`), or right-click the app
+            → **Open** the first time. After that it double-clicks normally.
