@@ -32,6 +32,7 @@ They read the USA discs, the May 2006 prototype and the Japan discs:
     sb / natives                the scene scripts' code: disassembly, the natives they call (sbvm.py)
     dialogue                    every line in play order, read from the scripts' code (dialogue.py)
     lang scan|encode|import|preview   new scripts in the game fonts (langpack.py)
+    tx-play                     see a translated line in PCSX2 at a checkpoint (playtest.py)
     tx-build / tx-catalog / tx-selftest   the translation editor's build, catalog and
                                 disc checks (txbuild.py; the editor itself is `gui --editor`)
     tx-cache [--clear]          where the editor's cache is, its size; delete it (txcache.py)
@@ -411,7 +412,7 @@ COMMAND_MODULES = (
     "iso9660", "toc_bin", "chains", "disc", "region", "patch", "repack",
     "textcodec", "sb", "sbvm", "dialogue", "txd", "njbin", "subtitle", "msgdat", "batdat",
     "textpack", "align", "langpack",
-    "txbuild",
+    "txbuild", "txaudio", "playtest",
     "font", "glyphs", "statfont",
     "xtx_encode", "imagetext", "chrtex",
     "vif", "gltf", "xhr", "xap", "pxy", "models_sweep", "blend",
@@ -429,7 +430,7 @@ SELF_TESTS = (
     "iso9660", "toc_bin", "chains", "disc", "udf", "region", "patch", "repack",
     "textcodec", "sb", "sbvm", "dialogue", "txd", "njbin", "subtitle", "msgdat", "batdat",
     "textpack", "align", "langpack",
-    "txbuild", "txscreens",
+    "txbuild", "txaudio", "txscreens", "playtest",
     "font", "glyphs", "statfont",
     "xtx_decode", "xtx_encode", "imagetext", "chrtex",
     "vif", "gltf", "xhr", "xap", "pxy", "models_sweep", "blend",

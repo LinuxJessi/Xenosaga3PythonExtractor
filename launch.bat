@@ -1,17 +1,17 @@
 @echo off
 REM Xenosaga III Extractor — Windows double-click launcher.
 REM Starts the local GUI on a free port and opens your browser.
-REM The kit needs numpy, Pillow, capstone, fonttools and uharfbuzz
+REM The kit needs numpy, Pillow, capstone, fonttools, uharfbuzz and zstandard
 REM (requirements.txt). If your Python lacks any of them, the first run makes
 REM a private environment in .venv\ beside this file and installs them there;
 REM later runs use that environment.
 REM (Launcher pattern borrowed from Xenosaga2PythonExtractor\launch.bat;
-REM changed: checks all five requirements instead of numpy alone.)
+REM changed: checks all the requirements instead of numpy alone.)
 
 setlocal
 cd /d "%~dp0"
 
-set "REQ_CHECK=import numpy, PIL, capstone, fontTools, uharfbuzz"
+set "REQ_CHECK=import numpy, PIL, capstone, fontTools, uharfbuzz, zstandard"
 set "BASE="
 where py >nul 2>nul && set "BASE=py -3"
 if not defined BASE (where python >nul 2>nul && set "BASE=python")
@@ -21,7 +21,7 @@ if not defined PY goto nopython
 
 %PY% -c "%REQ_CHECK%" >nul 2>nul
 if not errorlevel 1 goto run
-echo Setting up the kit's requirements (numpy, Pillow, capstone, fonttools, uharfbuzz) in .venv\ ...
+echo Setting up the kit's requirements (numpy, Pillow, capstone, fonttools, uharfbuzz, zstandard) in .venv\ ...
 if exist ".venv\Scripts\python.exe" goto install
 if not defined BASE goto noinstall
 %BASE% -m venv .venv

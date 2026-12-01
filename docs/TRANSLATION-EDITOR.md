@@ -444,7 +444,8 @@ constant that differs is a vertical offset of the choice window, 20.0 against
 | menus, database, battle names, HaKox, subtitles, recap | unknown | their window code is not traced |
 | reading a file | no cap of its own | `FUN_00188618(path, buffer, flags, callback, offset, size)` reads the size the disc's index gives, rounded up to 2,048, into the buffer its caller passes, and checks nothing |
 | `synopsis.txd` | at most 1,046,528 bytes | `FUN_001b50d8(0x1F00000)` reads it to 0x1F00000 and puts a table at +0xFFF00; the read is in whole 2,048-byte sectors, so the file may be 0xFF800 bytes (retail: 46,700) |
-| every other text file's buffer | unknown | the callers were not traced: `discchg.txd` (`FUN_001b45b8`) gets a buffer from its caller; scripts, `menutext.txd`, the `mnu` tables, `batdat.bin`, `Message.Dat` and the subtitle files were not followed |
+| `menutext.txd` | at most 16,384 bytes | read into `gBufferArena`, a 0x4000-byte buffer at 0x3C35C0 (the upstream decomp's symbol and data carve; `FUN_002136e8` points the arena's two pointers at it). In every USA save state the kit read (PCSX2, 2026-11-30) the file sits there followed by the rest of its last disc sector, so it is read in whole sectors (retail: 15,388) |
+| every other text file's buffer | unknown | the callers were not traced: `discchg.txd` (`FUN_001b45b8`) gets a buffer from its caller; scripts, the `mnu` tables, `batdat.bin`, `Message.Dat` and the subtitle files were not followed |
 
 How the retail text sits against the guides (measured with the game's width
 function on every drawn script string): on the USA discs 11 of 9,783 guided
@@ -540,7 +541,7 @@ It is a note, not a refusal: the output keeps those other changes.
 
 **Growth.** Translations get longer. The loader itself has no cap (it reads
 what the index says into its caller's buffer), and which buffer each text
-file gets is traced for `synopsis.txd` only ([Limits](#limits-what-is-traced-to-the-games-code)).
+file gets is traced for `synopsis.txd` and `menutext.txd` only ([Limits](#limits-what-is-traced-to-the-games-code)).
 The editor builds with growth allowed (`text-import --grow`): a file that
 still fits its sectors is written in place, one that does not is appended at
 the end of the image. The log lists every object that grew. Those are the
@@ -783,6 +784,80 @@ Limits:
   N'Ko build. A right-to-left sentence that ends with a full stop puts it
   there. The same line in the dialogue box shows it. The cause has not been
   read from the code.
+
+## Play in PCSX2
+
+**▶ In game** (on a line) and **▶ Play in PCSX2…** (in the Build drawer)
+start PCSX2 on the patched discs at a *checkpoint* near the line, so you see
+the translation in the game in a few seconds instead of playing up to it.
+When the project changed since the last build, Build runs first and PCSX2
+starts when it is done (`playtest.py`; `cli.py tx-play`).
+
+**A scene line needs no checkpoint at all.** A scene script's number is its
+map's number (`cf\us\8010.sb` is map 8010), and the game still has the
+developers' start-at-map path: `gGameBootMode` 2 makes `gameRuntimeFullReset`
+start `func_001BC808`, which loads the map in the request at `0x3E46A8`
+(retail's title reaches it only through a hidden item, type 2, that opens the
+developer front-end). Play boots the patched disc and, over PINE while the
+intro plays, writes that request, boot mode 2, and a four-instruction "return
+game main" (`0x021BAFB8`) over the title's entry (`0xA81718` in OV01). The game
+skips the title and starts in the line's map, its scene playing from the
+beginning; the panel says how many lines of the scene come before yours.
+Every line's facts say where Play lands for it ("In game"), scene groups in
+the tree carry a ▶, and [LOAD-POINTS](LOAD-POINTS.md) lists all 434 load
+points (map, scene file, lines, speakers, first line) for planning. Once
+the map is up, the title code and the boot mode are put back. Seen
+2026-11-30 (PCSX2 v2.9.175, USA Disc 1): map 8010's scene was on screen about
+20 s after the click. Not tried yet: a Disc 2 map, and maps whose scene waits
+for a story point (the game starts them with a fresh New Game's state).
+
+**Checkpoints** are PCSX2 save states taken on your own retail disc. They stay
+on your computer, in `PCSX2 checkpoints/` next to the retail image, and are
+never part of a patch (a state holds the game's code). Three ways to make them,
+all in the **Play** panel:
+
+* **Record while playing.** Turn on PINE in PCSX2 (*Settings → Advanced →
+  Enable PINE*), start the game, press *Record*, and play. The kit saves a
+  checkpoint each time a new map has settled (the map id at `0x003E46B8`).
+  It saves through PCSX2's slot 10 and copies the file into the library.
+* **Checkpoint now**: one checkpoint, wherever you are.
+* **Import from PCSX2**: the states you saved with PCSX2's own slots (F1) for
+  this game.
+
+**Which checkpoint.** A state holds the game's memory as it was, with the
+retail text that was loaded at that moment, so a state alone never shows a new
+translation. For the line you test, the kit looks for its text in each
+checkpoint's memory, in the order they were taken, and picks the newest
+checkpoint *without* it that comes right before one *with* it: the place just
+before the scene loads. From there you play on, and the game reads the scene
+from the patched disc. When every checkpoint already has it, the newest is used
+and the new text is swapped in where that is safe (below). You can also pick a
+checkpoint yourself (*▶ here*) or boot the patched disc from the start.
+
+**What is brought up to date** in a copy of the checkpoint (the checkpoint
+itself is never changed):
+
+| what | how |
+|---|---|
+| the disc indexes X3.00 / X3.10 / X3.20 | they sit in memory verbatim (X3.00 at 0x867580, X3.10 at 0x882800 in every USA state read) and the game finds every file through them; the patched disc's sizes and places are written over them, so a grown file is read whole and from its new place |
+| the boot executable | each changed run, where memory still holds the retail bytes |
+| a text file already in memory | the whole file, when memory holds it verbatim with the rest of its last disc sector after it (the loader reads whole sectors, so the buffer is that big) or it is `menutext.txd` in its 16 KB buffer; else its changed runs, when every one keeps its length and is found exactly once (all or none: a longer line also changes a length field elsewhere, and patching that alone would leave a broken script) |
+
+A file already in memory whose new text is longer and is not one of those is
+left as it was, and the panel says which: leave the area and come back (the
+game then reads it from the patched disc), or record a checkpoint before that
+scene.
+
+**PCSX2 versions.** PCSX2 refuses a state whose format changed between
+versions. The library keeps the version that made each checkpoint and skips the
+others in the automatic choice (they are marked ⚠ in the panel).
+
+Measured, 2026-11-30, PCSX2 v2.9.175 on macOS: a checkpoint taken over PINE
+at the title on the retail Disc 1, then Play for a French menu line: PCSX2
+loaded the rewritten state on the patched copy, and the game's memory held the
+patched `menutext.txd` and X3.00 (read back over PINE). The swapped text was not
+looked at on screen; a checkpoint from before a translated scene was not played
+through yet.
 
 ## The cache
 

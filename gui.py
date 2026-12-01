@@ -202,6 +202,13 @@ COMMAND_HELP = {
     "tx-selftest": "Check the translation editor against your own discs: reads everything, then "
                    "builds test copies in the scratch folder, reads them back and deletes them. "
                    "Takes a few minutes; needs free space only for the changed blocks on APFS.",
+    "tx-audio": "Copies of the discs with the OTHER release's voices and movies in them. USA discs + "
+                "Japanese discs = an undub: English text (or your translation) with Japanese voices; it "
+                "works the other way round too. Name either disc of each set; both discs are done "
+                "together. Only the voice streams (.adx) and movies (.sfd) that differ are replaced "
+                "(about 5,100 files, 4.8 GB), each is read back and compared with the other release's, "
+                "and the text is not touched. The copies can be larger than a single-layer DVD; an "
+                "emulator does not mind. The originals are only read.",
     "tx-cache": "Where the translation editor keeps what it read from your discs (so the next start "
                 "is quick), how big it is, and, with --clear, delete it. Your projects are never in "
                 "it. Set XS3_TX_CACHE to keep it in another folder.",

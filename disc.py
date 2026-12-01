@@ -285,6 +285,20 @@ class Disc:
         self._wfh.write(data)
         self._wfh.flush()
 
+    def raw_write(self, offset: int, data: bytes) -> None:
+        """Write bytes at an absolute image offset and nothing else: no index is read
+        again, nothing is read back. For a caller that writes thousands of files in a
+        row (``txaudio``), works out every place from the index as it was when the image
+        was opened, calls ``reload`` once at the end and compares every file itself."""
+        self._need_writable("raw_write")
+        if offset < 0 or offset + len(data) > os.path.getsize(self.path):
+            raise DiscError(f"raw_write: {len(data)} bytes at {offset} lie outside the image")
+        self._pwrite(offset, data)
+
+    def reload(self) -> None:
+        """Read the image's file system and indexes again (after ``raw_write``)."""
+        self._load()
+
     def patch_size(self, ref: EntryRef, new_size: int, usize: Optional[int] = None) -> None:
         """Rewrite the entry's u32 size (and u24 usize for a compressed entry)."""
         self._need_writable("patch_size")

@@ -66,6 +66,7 @@ REQUIRED = [
     "fontTools",
     "fontTools.ttLib",
     "uharfbuzz",
+    "zstandard",
 ]
 
 # Every module of the kit: cli.py imports the command modules by name

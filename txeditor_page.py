@@ -419,6 +419,15 @@ textarea.tl[readonly] { opacity: 0.75; cursor: not-allowed; }
   background: rgba(98, 255, 161, 0.07); align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
 #drawer.open #buildok.show { display: flex; }
 #buildok b { color: var(--ok); }
+.play-ck { width: 100%; border-collapse: collapse; font-size: 12px; margin: 6px 0 10px; }
+.play-ck th { text-align: left; font-weight: 600; color: var(--dim, #999); padding: 3px 6px; border-bottom: 1px solid var(--line, #444); }
+.play-ck td { padding: 3px 6px; border-bottom: 1px solid var(--line, #3334); vertical-align: middle; }
+.play-ck tr.pick td { background: rgba(120, 180, 255, 0.10); }
+.play-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.play-row input.path { flex: 1; min-width: 260px; }
+.play-scroll { max-height: 300px; overflow: auto; }
+.play-notes li { margin: 2px 0; }
+.tn .pp { color: var(--ok, #6c6); font-size: 10px; }
 #buildok code { font-size: 11.5px; overflow-wrap: anywhere; }
 #buildlog { display: none; margin: 0; padding: 10px 18px; height: 220px; overflow-y: auto;
   background: #02050b; color: #b8d3eb; font-family: var(--mono); font-size: 12px; line-height: 1.5;
@@ -785,6 +794,7 @@ body.adv .simponly { display: none !important; }
     <label class="chk" title="Replace the patched images in the output folder if they already exist"><input type="checkbox" id="overwrite"> replace if it exists</label>
     <button class="ghost" id="btn-check" title="Run the build's own checks over the whole project (keywords, locks, every family's rules), without writing anything">Check project</button>
     <button id="btn-build">Build</button>
+    <button class="ghost" id="btn-play" title="See your translation in the game: PCSX2 starts on the patched discs at a checkpoint near the line you have open (it builds first when the project changed)">▶ Play in PCSX2…</button>
   </div>
   <div id="buildok" role="status"></div>
   <pre id="buildlog"></pre>
@@ -1713,6 +1723,7 @@ function updateSteps() {
   $('step4-s').textContent = haveProj ? 'patched copies' : 'after step 2';
   const bb = $('btn-build');
   bb.disabled = building || !haveDisc || !haveProj;
+  $('btn-play').disabled = !haveDisc;
   bb.title = building ? 'a build is running' :
     !haveDisc ? 'Step 1 first: choose the disc' : !haveProj ? 'Step 2 first: press New (Language setup, then the project) or Open…' :
     'write patched copies of the discs with your translations';
@@ -1982,7 +1993,10 @@ function renderTree() {
         if (!isSel && !nodeShown(list)) continue;
         if (shown >= lim && !isSel) { more++; continue; }
         shown++;
-        nodes.push(node('grp', g.grp, list, () => selectNode(c.cat, g.grp), isSel, null, groupHint(list)));
+        const gn = node('grp', g.grp, list, () => selectNode(c.cat, g.grp), isSel, null, groupHint(list));
+        const pm = playPoint(list[0]);
+        if (pm) gn.querySelector('.lbl').prepend(h('span', {class: 'pp', text: '▶ ', title: 'load point: ▶ In game starts map ' + pm + ' here, at the first line of this scene'}));
+        nodes.push(gn);
       }
       if (more) nodes.push(h('div', {class: 'tn grp more', title: 'draw more groups of ' + c.cat,
         onclick: () => { S.grpShow.set(c.cat, lim + 4 * GRP_STEP); renderTree(); }},
@@ -2303,6 +2317,7 @@ function renderEditor() {
       limsPlain ? h('span', {class: 'simponly', text: limsPlain}) : null,
       h('span', {class: 'advonly', text: lims.length ? lims.join(' · ') : 'none known: no box width or buffer size is traced for this kind of text, so the text can grow; compare it with the original\'s length'})),
     r.hide && r.hide !== r.lock ? h('dt', {text: 'Hidden'}) : null, r.hide && r.hide !== r.lock ? h('dd', {text: r.hide}) : null,
+    h('dt', {text: 'In game'}), h('dd', {text: playWhere(r)}),
     h('dt', {class: 'advonly', text: 'Id'}), h('dd', {class: 'advonly'}, h('span', {class: 'idv', text: r.id, title: 'click to copy the id',
       onclick: async () => { if (await copyText(r.id)) toast('Copied ' + r.id); }})));
   // Japanese source: the Japan disc's line large, the USA English beneath
@@ -2320,7 +2335,9 @@ function renderEditor() {
   const orig = h('section', {class: 'card'},
     h('div', {class: 'chead'}, h('h3', {text: label}), chips, h('span', {class: 'grow'}),
       h('button', {class: 'mini', text: 'Copy original', title: 'copy the original as shown (codes included)',
-        onclick: async () => { if (await copyText(shown)) toast('Original copied'); }})),
+        onclick: async () => { if (await copyText(shown)) toast('Original copied'); }}),
+      h('button', {class: 'mini', text: '▶ In game', title: 'see this line in PCSX2: the patched discs start at a checkpoint near it (Build runs first when the project changed)',
+        onclick: () => playLine(r.id)})),
     ot, more,
     S.ja && !jtext && !ja ? h('div', {class: 'noja', text: 'no Japanese paired with this line: the English is shown'}) : null,
     jtext ? h('div', {class: 'refcard'}, h('div', {class: 'rl', text: 'English (USA) · reference'}), ref) : null,
@@ -3286,6 +3303,7 @@ function showBuildOk(out, label) {
   const box = $('buildok');
   box.replaceChildren(h('b', {text: '✓ Your ' + (label || langLabel()) + ' discs are ready'}), h('code', {text: out}),
     h('button', {class: 'mini', text: 'Copy path', onclick: async () => { if (await copyText(out)) toast('Path copied'); }}),
+    h('button', {class: 'mini', text: '▶ Play in PCSX2', title: 'start PCSX2 on these discs at a checkpoint near the line you have open', onclick: () => playLine(S.cur)}),
     h('span', {class: 'saved', text: 'The patched disc images are in this folder, under their original names. Boot them in PCSX2. The retail images were only read.'}));
   box.classList.add('show');
 }
@@ -3351,6 +3369,10 @@ function buildDone(status, out) {
   if (!mine) toast('Build of ' + buildFor.proj + (status === 'ok' ? ' finished: ' + out : ' failed — see the log'), status !== 'ok');
   else if (status === 'ok') { showBuildOk(out, buildFor && buildFor.label); toast('Build finished: ' + basename(out)); }
   else toast('Build failed — see the log above', true);
+  if (mine && status === 'ok' && buildFor) PLAY.built = {path: buildFor.path, rev: buildFor.rev, out};
+  const after = PLAY.after; PLAY.after = null;
+  if (after && mine && status === 'ok') playGo(after);
+  else if (after) toast('Not started in PCSX2: the build did not finish', true);
 }
 function waitJobEnd(jobId, out) {
   const poll = () => fetch('/job/' + jobId).then(r => r.json()).then(j => {
@@ -3400,7 +3422,7 @@ async function runBuild(force) {
     if (!pf.ok) { setBuilding(false); return; }
   }
   if (gen !== S.projGen) { setBuilding(false); toast('Another project was opened before the build started; nothing was built', true); return; }
-  buildFor = {gen: S.projGen, path: S.projPath, label: langLabel(), proj: basename(S.projPath)};
+  buildFor = {gen: S.projGen, path: S.projPath, label: langLabel(), proj: basename(S.projPath), rev: S.rev || 0};
   openDrawer();
   if (buildES) buildES.close();
   $('buildlog').textContent = '';
@@ -3429,6 +3451,218 @@ async function runBuild(force) {
   } catch (e) {
     setBuilding(false); setBuildBadge('err'); blog('[error] ' + e.message);
   }
+}
+
+// ------------------------------------------------------------------ play in PCSX2 (playtest.py)
+// PCSX2 starts on the patched copies Build wrote, at a checkpoint (a PCSX2 save
+// state from the kit's library) near the line: the newest one taken just before
+// that scene was in memory, so the game reads the scene from the patched disc.
+// The state is brought up to date with the patched disc first (its indexes, and
+// text already in memory where it fits); the checkpoint itself is never changed.
+const PLAY = {built: null, after: null, info: null, poll: null};
+// load points: where ▶ In game puts the player. A scene script's number is its
+// map's number, and Play starts the game in that map with the scene from its first line.
+function playPoint(r) { const m = /^sb:cf\/[a-z]+\/(\d{4})\.sb#/.exec((r && r.id) || ''); return m && +m[1] > 0 ? +m[1] : null; }
+// stock prompts every scene file carries ("Board the E.S.?", "Yes / No"…: in 20 or
+// more scene files) are not part of a scene's opening
+let STOCK = null;
+function stockLines() {
+  if (STOCK && STOCK.n === S.rows.length) return STOCK.set;
+  const files = new Map();
+  for (const x of S.rows) if (playPoint(x)) { const f = x.id.split('#')[0]; let s = files.get(x.src); if (!s) files.set(x.src, s = new Set()); s.add(f); }
+  const set = new Set(); for (const [src, f] of files) if (f.size >= 20) set.add(src);
+  STOCK = {n: S.rows.length, set};
+  return set;
+}
+function sceneLines(r) {
+  const file = r.id.split('#')[0] + '#', stock = stockLines();
+  return S.rows.filter(x => x.id.startsWith(file) && !x.hide && !x.lock && !stock.has(x.src)).sort((a, b) => (a.ord || 0) - (b.ord || 0));
+}
+function playWhere(r) {
+  const m = playPoint(r);
+  if (!m) return 'no direct jump for this kind of text (menus, battle, subtitles): ▶ In game uses a checkpoint (Play panel)';
+  const sc = sceneLines(r), k = sc.findIndex(x => x.id === r.id);
+  return '▶ starts map ' + m + ' at the beginning of its scene' +
+    (k > 0 ? '; this is line ' + (k + 1) + ' of ' + sc.length + ' (about ' + fmtN(k) + (k === 1 ? ' press' : ' presses') + ' of ✕ in, if the scene plays in this order)' : k === 0 ? '; this is its first line' : '') +
+    '. A scene that waits for a story point or a talk still needs that.';
+}
+function playExe() { return recall('pcsx2', ''); }
+function playBody(extra) { return Object.assign({iso: S.iso, pcsx2: playExe()}, extra || {}); }
+function needsBuild() {
+  const out = $('out').value.trim();
+  const b = PLAY.built;
+  if (!S.proj || !S.projPath) return false;          // no project: the discs as they are (if any)
+  return !(b && b.path === S.projPath && b.out === out && b.rev === (S.rev || 0) && !S.dirty);
+}
+async function playLine(rid, checkpoint) {
+  if (!S.iso) { toast('Step 1 first: choose the disc', true); return; }
+  const out = $('out').value.trim();
+  if (!out) { openDrawer(); toast('Give an output folder: Build writes the patched discs there', true); return; }
+  const job = {row: rid || null, checkpoint: checkpoint || null};
+  if (needsBuild()) {
+    if (building) { PLAY.after = job; toast('PCSX2 starts when the running build finishes'); return; }
+    if (!$('overwrite').checked) { $('overwrite').checked = true; }
+    PLAY.after = job;
+    toast('Building the patched discs first; PCSX2 starts when the build is done');
+    runBuild();
+    return;
+  }
+  playGo(job);
+}
+async function playGo(job) {
+  toast('Starting PCSX2…', false, 6000);
+  let rep;
+  try { rep = await api('/tx/play/go', playBody({built: $('out').value.trim(), row: job.row, checkpoint: job.checkpoint, fresh: !!job.fresh})); }
+  catch (e) {
+    dialog({title: 'PCSX2 did not start', small: true, body: [h('p', {text: e.message})],
+      buttons: [{text: 'Open the Play panel', run: async () => { setTimeout(openPlay, 0); return true; }}]});
+    return;
+  }
+  playReport(rep, job);
+}
+function playReport(rep, job) {
+  const ck = rep.checkpoint;
+  const where = ck ? (ck.label || ck.file.replace(/\.p2s$/, '')) : 'the start of the disc';
+  const notes = [];
+  if (rep.why === 'none') notes.push('There is no checkpoint for this disc yet. Record checkpoints while you play (Play panel), and the next time PCSX2 starts close to the line.');
+  if (rep.why === 'unseen') notes.push('No checkpoint has seen this line\'s scene yet: play up to it once with Record on, and the next Play starts just before it.');
+  if (rep.not_swapped && rep.not_swapped.length) notes.push('Already in memory with the old text (the new text is longer, so it could not be swapped): ' + rep.not_swapped.join(', ') + '. Leave the area and come back, and the game reads it from the patched disc.');
+  if (rep.partly && rep.partly.length) notes.push('Only partly updated in memory: ' + rep.partly.join(', ') + '. Leave the area and come back for the rest.');
+  for (const n of (rep.version_notes || []).concat(rep.notes || [])) notes.push(n);
+  if (rep.why === 'jump') {
+    // where the line sits in its scene: the presses after the scene starts
+    const r = S.byId.get(job.row);
+    const scene = r ? sceneLines(r) : [];
+    const k = r ? scene.findIndex(x => x.id === r.id) : -1;
+    const line = h('p', {class: 'dim', text: 'Waiting for PCSX2…'});
+    dialog({title: '▶ Going straight to map ' + rep.map,
+      body: [h('p', {text: 'PCSX2 skips the title and starts the game in map ' + rep.map + ', where this line is (the developers\' start-at-map path; about 25 seconds). Its scene plays from the beginning.'}),
+             k > 0 ? h('p', {text: 'Your line is line ' + (k + 1) + ' of the scene: ' + plural(k, 'line') + ' come before it — press ✕ to go through them' + (k <= 3 ? ' (' + scene.slice(0, k).map(x => '“' + (x.src || '').replace(/<[^>]*>|\[[^\]]*\]/g, '').trim().slice(0, 40) + '”').join(', ') + ')' : '') + '.'}) :
+             k === 0 ? h('p', {text: 'Your line is the first line of the scene.'}) :
+             h('p', {text: 'A line the scene shows only after something you do there (a person to talk to, a place to walk to) still needs that.'}),
+             line].filter(Boolean),
+      cancelText: 'OK', onCancel: () => { clearInterval(t); }});
+    const t = setInterval(async () => {
+      if ($('dlg').hidden) { clearInterval(t); return; }
+      try { const j = await api('/tx/play/status', playBody()); const st = j.jump || {}; line.textContent = (st.state || '') + (st.error ? ' · ' + st.error : '');
+        if (/^done|stopped/.test(st.state || '')) clearInterval(t); } catch (_) {}
+    }, 1000);
+    return;
+  }
+  if (rep.why === 'setup') {
+    const line = h('p', {class: 'dim', text: 'Waiting for PCSX2…'});
+    dialog({title: '▶ One-time setup: get into the game once',
+      body: [h('p', {text: 'There is no checkpoint yet where you are walking a map, so the patched disc starts from the title. In PCSX2, choose New Game (or load a save) and play until you can walk. The kit then saves a warp checkpoint by itself and sends the game straight to map ' + rep.map + ', where this line is. From then on, every Play goes straight to the line\'s map.'}), line],
+      cancelText: 'OK', onCancel: () => { clearInterval(t); }});
+    const t = setInterval(async () => {
+      if ($('dlg').hidden) { clearInterval(t); return; }
+      try { const j = await api('/tx/play/status', playBody()); const st = j.setup || {}; line.textContent = (st.state || '') + (st.error ? ' · ' + st.error : '');
+        if (/^done|stopped/.test(st.state || '')) clearInterval(t); } catch (_) {}
+    }, 1500);
+    return;
+  }
+  if (rep.why === 'warp') notes.unshift('Sent to map ' + rep.map + (rep.warped ? '' : ' (the warp could not be written: this checkpoint is not walking a map)') + '. A scene that plays on entering the map shows at once; one that needs a story point or a person to talk to needs that first.');
+  dialog({title: '▶ PCSX2 started at ' + where, small: !notes.length,
+    body: [h('p', {text: rep.explain + '.'}),
+           h('p', {class: 'dim', text: 'Disc ' + (rep.disc || '?') + ': ' + basename(rep.iso)}),
+           rep.swapped && rep.swapped.length ? h('p', {class: 'dim', text: 'Updated in memory: ' + rep.swapped.join(', ')}) : null,
+           notes.length ? h('ul', {class: 'play-notes'}, ...notes.map(n => h('li', {text: n}))) : null].filter(Boolean),
+    cancelText: 'OK',
+    buttons: [{text: 'Checkpoints…', ghost: true, run: async () => { setTimeout(openPlay, 0); return true; }}]});
+}
+function fmtMap(m) { return m ? m.toString(16) : '—'; }
+async function openPlay() {
+  if (!S.iso) { toast('Step 1 first: choose the disc', true); return; }
+  const exe = h('input', {type: 'text', class: 'path', value: playExe(), placeholder: 'found automatically; or the path of PCSX2'});
+  const facts = h('div', {class: 'dim'});
+  const list = h('div', {class: 'play-scroll'});
+  const rec = h('button', {class: 'ghost', text: 'Record while playing'});
+  const recNote = h('span', {class: 'dim'});
+  const imp = h('button', {class: 'ghost', text: 'Import from PCSX2'});
+  const now = h('button', {class: 'ghost', text: 'Checkpoint now'});
+  const fresh = h('button', {class: 'ghost', text: 'Boot from the start'});
+  let sel = null;
+  const refresh = async () => {
+    let j;
+    try { j = await api('/tx/play/status', playBody()); } catch (e) { facts.textContent = e.message; return; }
+    PLAY.info = j;
+    if (!exe.value && j.pcsx2) exe.placeholder = j.pcsx2;
+    facts.replaceChildren(
+      h('div', {text: 'PCSX2: ' + (j.pcsx2 ? j.pcsx2 + (j.version ? ' (' + j.version + ')' : '') : 'not found: give its path above')}),
+      h('div', {text: 'PINE: ' + (j.pine === true ? 'on' : j.pine === false ? 'OFF: turn it on in PCSX2 (Settings > Advanced > Enable PINE) to record checkpoints' : 'unknown')}),
+      h('div', {text: 'Library: ' + j.store}));
+    imp.textContent = 'Import from PCSX2' + (j.importable ? ' (' + j.importable + ')' : '');
+    rec.textContent = j.recording ? '■ Stop recording' : '● Record while playing';
+    recNote.textContent = j.recording ? 'recording: a checkpoint at each new map (' + j.record_saved + ' so far)' + (j.record_error ? ' · ' + j.record_error : '')
+      : (j.record_error ? j.record_error : '');
+    const cks = j.checkpoints || [];
+    if (!cks.length) {
+      list.replaceChildren(h('p', {text: 'No checkpoints yet. Start the game in PCSX2 and press Record while playing: the kit saves a checkpoint at each new map as you play. ' +
+        'Or import the states you saved with PCSX2\'s own slots.'}));
+      return;
+    }
+    const tb = h('tbody');
+    for (const c of cks.slice().reverse()) {
+      const other = j.version && c.pcsx2 && c.pcsx2 !== j.version;
+      const lab = h('span', {text: c.label || c.file.replace(/\.p2s$/, ''), title: 'click to name this checkpoint', style: 'cursor:text'});
+      lab.addEventListener('click', async () => {
+        const inp = h('input', {type: 'text', value: c.label || ''});
+        lab.replaceWith(inp); inp.focus();
+        const done = async () => { try { await api('/tx/play/label', playBody({file: c.file, label: inp.value})); } catch (e) { toast(e.message, true); } refresh(); };
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(); if (e.key === 'Escape') refresh(); });
+        inp.addEventListener('blur', done);
+      });
+      const del = h('button', {class: 'mini', text: '✕', title: 'remove this checkpoint from the library (PCSX2\'s own save slots are not touched)'});
+      del.addEventListener('click', async () => {
+        if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'remove?'; return; }
+        try { await api('/tx/play/remove', playBody({file: c.file})); } catch (e) { toast(e.message, true); }
+        refresh();
+      });
+      const go = h('button', {class: 'mini', text: '▶ here', title: 'start PCSX2 on the patched discs at this checkpoint'});
+      go.addEventListener('click', () => { closeDialog(); playLine(S.cur, c.file); });
+      tb.appendChild(h('tr', {class: other ? 'dim' : ''},
+        h('td', null, lab), h('td', {text: 'Disc ' + (c.disc || '?')}), h('td', {text: fmtMap(c.map)}),
+        h('td', {text: c.taken}), h('td', {text: c.from || ''}),
+        h('td', {text: (c.pcsx2 || '') + (other ? ' ⚠' : ''), title: other ? 'made with another PCSX2 version: ' + j.version + ' may refuse it' : ''}),
+        h('td', null, go, ' ', del)));
+    }
+    list.replaceChildren(h('table', {class: 'play-ck'},
+      h('thead', null, h('tr', null, ...['Checkpoint', 'Disc', 'Map', 'Taken', 'From', 'PCSX2', ''].map(t => h('th', {text: t})))), tb));
+  };
+  exe.addEventListener('change', () => { store('pcsx2', exe.value.trim()); refresh(); });
+  rec.addEventListener('click', async () => {
+    try { await api('/tx/play/record', playBody({on: !(PLAY.info && PLAY.info.recording)})); } catch (e) { toast(e.message, true); }
+    setTimeout(refresh, 600);
+  });
+  imp.addEventListener('click', async () => {
+    imp.disabled = true;
+    try { const j = await api('/tx/play/import', playBody()); toast(j.imported ? 'Imported ' + plural(j.imported, 'state') : 'Nothing new to import'); }
+    catch (e) { toast(e.message, true); } finally { imp.disabled = false; }
+    refresh();
+  });
+  now.addEventListener('click', async () => {
+    now.disabled = true;
+    try { const j = await api('/tx/play/checkpoint', playBody()); toast(j.duplicate ? 'That state is already in the library' : 'Checkpoint ' + j.file + ' saved'); }
+    catch (e) { toast(e.message, true); } finally { now.disabled = false; }
+    refresh();
+  });
+  fresh.addEventListener('click', () => { closeDialog(); const out = $('out').value.trim(); if (!out) { toast('Give an output folder first', true); return; }
+    if (needsBuild()) { PLAY.after = {row: S.cur, fresh: true}; $('overwrite').checked = true; toast('Building first; PCSX2 starts when the build is done'); runBuild(); }
+    else playGo({row: S.cur, fresh: true}); });
+  const cur = S.cur && S.byId.get(S.cur);
+  dialog({title: '▶ Play in PCSX2', wide: true, onCancel: () => { clearInterval(PLAY.poll); PLAY.poll = null; },
+    body: [
+      h('p', {text: 'PCSX2 starts on the patched discs at a checkpoint near the line you have open' + (cur ? ' (' + cur.id + ')' : '') +
+        ': the newest checkpoint from just before that scene was in memory, so the game reads it from the patched disc. Checkpoints are PCSX2 save states made on your own retail disc; they stay on this computer.'}),
+      h('div', {class: 'play-row'}, h('label', {text: 'PCSX2'}), exe),
+      facts,
+      h('div', {class: 'play-row'}, rec, now, imp, fresh, recNote),
+      list],
+    cancelText: 'Close',
+    buttons: [{text: cur ? '▶ Play this line' : '▶ Play', run: async () => { clearInterval(PLAY.poll); PLAY.poll = null; setTimeout(() => playLine(S.cur), 0); return true; }}]});
+  refresh();
+  clearInterval(PLAY.poll);
+  PLAY.poll = setInterval(() => { if ($('dlg').hidden) { clearInterval(PLAY.poll); PLAY.poll = null; } else if (PLAY.info && PLAY.info.recording) refresh(); }, 3000);
 }
 
 // ------------------------------------------------------------------ picker (gui.py's, unchanged in behaviour)
@@ -3643,6 +3877,7 @@ $('drawer-toggle').addEventListener('click', () => { const d = $('drawer'); d.cl
   $('drawer-toggle').textContent = d.classList.contains('open') ? 'Build ▾' : 'Build ▸'; });
 $('btn-build-open').addEventListener('click', () => { openDrawer(); $('out').focus(); });
 $('btn-build').addEventListener('click', () => runBuild());
+$('btn-play').addEventListener('click', () => openPlay());
 $('btn-check').addEventListener('click', async () => {
   if (!S.proj || !S.iso) { toast('Open the discs and a project first', true); return; }
   const b = $('btn-check'); b.disabled = true;

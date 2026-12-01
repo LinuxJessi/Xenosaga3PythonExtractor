@@ -137,7 +137,13 @@ SCREEN_W = 512
 # 0x1F00000 and puts a table at +0xFFF00 (the loader, FUN_00188618, reads the
 # index size rounded up to 2,048 into the buffer its caller passes, unchecked).
 # The read is rounded up, so the file itself may be 0xFF800 bytes at most.
-OBJ_LIMITS = {"synopsis.txd": (0xFF800, "it is read to 0x1F00000 in 2,048-byte sectors and a table follows at +0xFFF00 (FUN_001b50d8)")}
+# menutext.txd is read into gBufferArena (0x3C35C0, a 0x4000-byte .data buffer up to
+# 0x3C75C0: upstream decomp symbol + data carve; FUN_002136e8 resets the arena's
+# two pointers to it). In every USA save state measured the file sits there with
+# the rest of its last sector (disc padding) after it, so the read is whole
+# sectors and the file may be 16,384 bytes at most (retail: 15,388).
+OBJ_LIMITS = {"synopsis.txd": (0xFF800, "it is read to 0x1F00000 in 2,048-byte sectors and a table follows at +0xFFF00 (FUN_001b50d8)"),
+              "menutext.txd": (0x4000, "it is read in 2,048-byte sectors into gBufferArena, a 16,384-byte buffer at 0x3C35C0 (FUN_002136e8; seen in save states)")}
 # A choice list (talk.Sel, FUN_0026d0e8 -> FUN_0026ea28) is widest option + 32,
 # centred on 256: 480. Battle messages and banners (bat / robo natives, in
 # OV02.OVL) and table strings are NOT traced: no guide.

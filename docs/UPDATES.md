@@ -5,6 +5,74 @@ to benefit from it. (Same convention as the Xenosaga I kit's
 `docs/UPDATES.md`; this file starts with the first improvement run ported
 back from that project.)
 
+## 2026-11-30 — Play in PCSX2: see a line in the game
+
+* **▶ In game** on a line (and **▶ Play in PCSX2…** in the Build drawer)
+  starts PCSX2 on the patched discs at a checkpoint near that line. When
+  the project changed since the last build, Build runs first. Checkpoints
+  are PCSX2 save states from your own retail disc: record them while you
+  play (PINE on; one per new map), take one on demand, or import PCSX2's
+  own slots. The kit picks the newest checkpoint from just before the
+  line's scene was in memory, and brings a copy of it up to date with the
+  patched disc (disc indexes, executable, text already in memory where it
+  fits). [TRANSLATION-EDITOR](TRANSLATION-EDITOR.md#play-in-pcsx2).
+* **`menutext.txd` has a size limit now: 16,384 bytes.** The decomp shows it
+  loads into a fixed 16 KB buffer (`gBufferArena`, 0x3C35C0), and save
+  states show it read there in whole sectors. A bigger menu file would
+  overwrite the data after that buffer, so Check project and the build refuse
+  it (retail: 15,388 bytes).
+* **New requirement: `zstandard`** (PCSX2 compresses its states with it).
+  The launchers install it on the next start; with your own Python, run
+  `python -m pip install -r requirements.txt`.
+
+## 2026-11-30 — Undub: the other release's voices and movies
+
+* **`python cli.py tx-audio --base USA-DISC.iso --from JAPAN-DISC.iso --out
+  FOLDER`** copies the discs and puts the OTHER release's voice and movie
+  files into the copies: the USA discs (or a translation built from them)
+  with the Japanese voices, or the other way round. The voices and movies
+  of a build are a choice of their own, apart from the text. Name either
+  disc of each set; both discs are done together, because the battle and
+  system voices are shared by the two discs.
+* Both releases name these files alike. 5,059 voice streams (`.adx`) and
+  36 movies (`.sfd`) differ and are replaced, 4.8 GB; each is read back
+  and compared with the other release's. Music and effects are the same
+  files and stay. 16 announcer lines exist on the USA discs only and keep
+  their English voice. The text is not touched.
+* It takes a few minutes. Files larger than the place of the ones they
+  replace go to the end of the image, so the copies can be larger than a
+  single-layer DVD; an emulator does not mind.
+* `--only voices` or `--only movies` swaps one kind.
+* **Not booted yet** when this was written; the same swap on Episode II
+  was seen in the game.
+
+## 2026-11-30 — Seen on Disc 2, in every menu, and on the Japanese disc
+
+Booted in PCSX2 from discs the editor's build made.
+
+* **A Korean build in large-alphabet mode** (20,850 lines): the Load
+  screens, the story screen and every main-menu screen (Items, Ether,
+  Equip, Status, Formation, Database, Options) show the right letters.
+  **Disc 2** reaches its title, its Load screens and the disc-change
+  screen in Korean. A battle and a shop were not reached.
+* **Seen wrong, still open:** in Equip and Status the stat labels
+  (`menutext.txd` #0061 to #0072) were blank when given one Korean
+  syllable each; only ":" and the numbers showed. Not compared with the
+  retail disc yet.
+* **`\button0` and `%button7` are one code each.** They draw a controller
+  button's icon. The editor protected only `\b` and `%b`, so a translator
+  could change the letters after them; the screen then showed "b" and text
+  instead of the icon. The whole word is now a chip, and a line that
+  changes it is refused.
+* **The Japanese disc with English text** (an "undub": Japanese voices,
+  text in another language): 13,969 lines carrying the USA disc's English
+  were built onto Japan Disc 1. In the game the English is proportional
+  and fits its windows in the data prompt, Settings and the opening
+  dialogue; speaker plates read "Blue Testament". Seen wrong, still open:
+  the help line at the bottom of the screen drops every space
+  ("Checkforcleardata."), and letters added from a font (é à œ) look
+  taller and heavier than the Japanese font's own Latin letters.
+
 ## 2026-11-30 — The items left open
 
 Self-tests pass; nothing in this entry was booted.

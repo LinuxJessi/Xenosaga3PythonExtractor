@@ -1853,6 +1853,9 @@ def handle_post(handler, path: str, body_bytes: bytes, content_type: str = "") -
 
 
 def _post_routes(handler, path: str, body: dict) -> bool:
+    if path.startswith("/tx/play/"):            # Play in PCSX2: checkpoints + launch (playtest.py)
+        import playtest
+        return playtest.handle(handler, path, body)
     try:
         if path == "/tx/cache/clear":
             import txcache

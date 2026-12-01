@@ -11,6 +11,7 @@ Pillow>=10.0       # textures and pictures to/from PNG (xtx_decode/xtx_encode, i
 capstone>=5.0      # `disasm` (MIPS R5900 disassembly + lui/addiu string xrefs)
 fonttools>=4.40    # reading TrueType/OpenType fonts for new glyphs (glyphs.py, langpack.py)
 uharfbuzz>=0.37    # text shaping for new scripts (glyphs.py, langpack.py `lang`)
+zstandard>=0.21    # PCSX2 save states (.p2s entries are zstd): Play in PCSX2 (playtest.py)
 #
 # Programs found on PATH or bundled under tools/ (see packaging/):
 #   7-Zip       `prep` (the 7-Zip extraction pipeline; the direct-from-ISO

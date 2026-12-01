@@ -48,7 +48,7 @@ DATAS = [
 DATAS = [(src, dst) for src, dst in DATAS if Path(src).exists()]
 
 REQUIRED = ["numpy", "PIL", "PIL.Image", "PIL.ImageDraw", "capstone",
-            "fontTools", "fontTools.ttLib", "uharfbuzz"]
+            "fontTools", "fontTools.ttLib", "uharfbuzz", "zstandard"]
 KIT = sorted(p.stem for p in REPO.glob("*.py") if p.stem not in ("gui", "cli", "build", "__init__"))
 HIDDEN = REQUIRED + KIT + ["cli", "gui"]       # cli.py refuses every command when a listed module is missing
 

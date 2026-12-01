@@ -121,6 +121,7 @@ folder by folder: [docs/BROWSING.md](docs/BROWSING.md).
 | **Look at the textures** | every picture painted on the models, maps, effects and menus, as PNG, in the colours the game draws them | [BROWSING](docs/BROWSING.md) |
 | **Recolour a character** | change a character's colours in every copy on the disc, seen working in the emulator | [MODDING-CHARACTERS](docs/MODDING-CHARACTERS.md) |
 | **Translate the game** | every line of both discs in one page, checked as you type, built into playable discs with one button; 382 languages to choose from | [TRANSLATING-GUIDE](docs/TRANSLATING-GUIDE.md), [LANGKIT](docs/LANGKIT.md) |
+| **See a line in the game** | press ▶ In game on a line: PCSX2 starts on your patched discs at a checkpoint just before that scene (checkpoints are recorded while you play) | [TRANSLATION-EDITOR](docs/TRANSLATION-EDITOR.md#play-in-pcsx2) |
 | **Use a new alphabet** | Arabic, Hindi, Chinese, Korean, Amharic, Georgian… drawn into the game's own font, and Japanese on the USA discs | [SCRIPTS](docs/SCRIPTS.md), [FONT](docs/FONT.md) |
 | **Edit the text by hand** | scenes, menus, the encyclopedia, battle messages and subtitles as plain UTF-8 files, and back into both discs | [TRANSLATING](docs/TRANSLATING.md) |
 | **Read the script in order** | every line the scenes show, in play order, with speakers, choices and a sound file for each spoken line | [DIALOGUE](docs/DIALOGUE.md) |
