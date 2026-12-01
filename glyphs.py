@@ -20,6 +20,22 @@ changed for Episode III:
 * codes are byte strings of 1 or 2 bytes (USA single bytes 0x80-0xFF are
   characters of their own).
 
+What the printer draws (FUN_00184b30 -> FUN_00184188, read 2026-11-28): for a
+proportional glyph, FUN_00185770 gives u0 = (left - 1) * 16 and the width
+right - left + 3; the quad shows image columns left - 1 .. right + 1 at the pen
+and the pen moves by the same width. For a fixed-width cell the quad is columns
+0-18 and the pen moves 19. ``$xx7`` adds to the pen step only. So a glyph is
+drawn inside its own advance and nowhere else.
+
+Tight sides (``allocate(tight=...)``, ``lang scan --tight``): a glyph whose ink
+sits at left..right has a blank column each side, so two joined letters show a
+2 px gap. A slot with ``"tight": "l"``, ``"r"`` or ``"lr"`` has its ink on the
+drawn edge on those sides, and its advance is one column less per side.
+``langpack`` gives a side only where the font itself joins the two glyphs, so
+letters that never join keep their gap. Same geometry and same fix as Episode
+II (its print function FUN_00197bb8). A proportional image holds 18 columns of
+ink, 19 with one tight side, 20 with two.
+
 Slot model, per build (all addressing read from the executable by font.py):
 
 USA / May 2006 prototype (whitelist gate, prop cells < 384, A9 row):
@@ -96,8 +112,35 @@ from font import (CELL_H, CELL_W, CELL_COUNT, EXTRA_KANJI_BASE, FALLBACK_CELL, F
 UNLOCKED_EXTRA_END = 0xCF * 94 + 0xFE - 0x3D41 + 1
 
 
+MAX_RIGHT = 18                  # the image is drawn from left - 1 to right + 1; keep right + 1 inside the cell
+MAX_PROP_INK = MAX_RIGHT        # ink columns 1..18
+
+
 class GlyphError(ValueError):
     pass
+
+
+def tight_sides(spec) -> Tuple[int, int]:
+    """(left, right) of a tight setting, each 0 or 1. A slot stores ``"l"``, ``"r"``
+    or ``"lr"``: the sides where the glyph joins its neighbour, so its ink runs to
+    the drawn edge there. ``True`` is both sides. A (left, right) pair passes
+    through."""
+    if spec is True:
+        return 1, 1
+    if not spec:
+        return 0, 0
+    if isinstance(spec, tuple):
+        return int(bool(spec[0])), int(bool(spec[1]))
+    return int("l" in spec), int("r" in spec)
+
+
+def sides_text(lt: int, rt: int) -> str:
+    return ("l" if lt else "") + ("r" if rt else "")
+
+
+def prop_ink_limit(sides: Tuple[int, int] = (0, 0)) -> int:
+    """The widest ink a proportional image holds: 18 columns, one more for each tight side."""
+    return MAX_PROP_INK + sides[0] + sides[1]
 
 
 # --- bitmaps (unchanged from XS1) ----------------------------------------------
@@ -129,6 +172,9 @@ class Glyph:
         self.bitmap = bitmap
         self.bounds = ink_bounds(bitmap)
         self.advance_hint = advance_hint    # for blank glyphs (spaces)
+        # one strip of a cluster wider than a cell (langpack ``s:`` keys): the bitmap
+        # column the cluster was cut at on the (left, right) side, None = not cut there
+        self.cut: Tuple[Optional[int], Optional[int]] = (None, None)
 
     @property
     def ink_width(self) -> int:
@@ -610,18 +656,25 @@ class GlyphSet:
     def __init__(self, source: str = ""):
         self.source = source
         self.glyphs: Dict[str, Glyph] = {}
-        self.slots: Dict[str, dict] = {}     # key -> {tier, cell, code (bytes), left, right}
+        self.slots: Dict[str, dict] = {}     # key -> {tier, cell, code (bytes), left, right[, pw][, tight "l"/"r"/"lr"][, x]}
         self.model: dict = {}                # build / unlock / exe_sha1 the slots were made for
 
     def add(self, g: Glyph) -> None:
         self.glyphs[g.key] = g
 
     def allocate(self, order: Sequence[str], model: SlotModel, prop_only: bool = False,
-                 wide_only: bool = False, prop_wide: bool = False) -> None:
+                 wide_only: bool = False, prop_wide: bool = False, tight=False) -> None:
         """Give every key in ``order`` (most frequent first) a slot: free
-        proportional cells first (ink up to 18 px wide), then wide cells. Keys
+        proportional cells first (ink up to 18 px wide, one more for each tight
+        side), then wide cells. ``tight`` is False, True (every glyph, both sides)
+        or {key: sides} with sides "l", "r" or "lr" (``tight_sides``): the sides
+        where a glyph joins its neighbour (``langpack.HBShaper.joins``). Keys
         already placed keep their place; the result depends only on ``order``,
-        the model and the bitmaps."""
+        the model, the bitmaps and ``tight``."""
+        def sides(k):
+            if isinstance(tight, dict):
+                return tight_sides(tight.get(k))
+            return tight_sides(bool(tight))
         if self.model and (self.model.get("build"), self.model.get("unlock")) != (model.build, model.unlock):
             raise GlyphError(f"this glyph set was made for {self.model.get('build')}/{self.model.get('unlock')}, "
                              f"not {model.build}/{model.unlock}")
@@ -633,47 +686,111 @@ class GlyphSet:
             raise GlyphError(f"placed glyphs sit on cells the model reserves: {sorted(clash)[:10]}")
         free_prop = [c for c in model.prop if c not in used]
         free_wide = [c for c in model.wide if c not in used]
+
+        def needs_prop(key):
+            # ink of 20 columns fits a proportional slot that joins on both sides, but a wide
+            # cell shows 19: such a glyph would lose its last column there (clipped())
+            g = self.glyphs.get(key)
+            if g is None or g.bounds is None or g.ink_width <= FIXED_ADVANCE:
+                return False
+            e = self._edges(g, sides(key))
+            return e is None or e[1] - e[0] + 1 <= prop_ink_limit(e[2:])
+        if not wide_only:
+            # ... so those few are placed first: the proportional cells never run out under them
+            first = [k for k in order if k not in self.slots and needs_prop(k)]
+            order = first + [k for k in order if k not in first]
         for key in order:
             if key in self.slots:
                 continue
             g = self.glyphs.get(key)
             if g is None:
                 raise GlyphError(f"no bitmap for key {key!r}")
-            if not wide_only and free_prop and (g.ink_width <= 18 or prop_only):
+            e = self._edges(g, sides(key))
+            fits = e is None or e[1] - e[0] + 1 <= prop_ink_limit(e[2:])
+            if not wide_only and free_prop and (fits or prop_only):
                 c = free_prop.pop(0)
-                left, right = self._prop_metrics(g)
+                left, right, t, x = self._prop_metrics(g, sides(key))
                 self.slots[key] = {"tier": "prop", "cell": c, "code": model.code_for(c), "left": left, "right": right}
             elif not prop_only and free_wide:
                 c = free_wide.pop(0)
                 self.slots[key] = {"tier": "wide", "cell": c, "code": model.code_for(c), "left": 0, "right": 19}
-                if prop_wide and g.bounds:
-                    # a letter of a proportional script in a fixed-width cell: drawn at the
-                    # cell's left like a proportional image, and given its own advance by
-                    # the encoder with $xx7 (pw = "proportional in a wide cell")
-                    self.slots[key].update(self._wide_prop_metrics(g), pw=True)
+                if not (prop_wide and (g.bounds or g.advance_hint)):
+                    continue
+                # a letter of a proportional script in a fixed-width cell: drawn at the
+                # cell's left like a proportional image, and given its own advance by
+                # the encoder with $xx7 (pw = "proportional in a wide cell")
+                left, right, t, x = self._wide_prop_metrics(g, sides(key))
+                self.slots[key].update(left=left, right=right, pw=True)
             else:
                 raise GlyphError(f"out of font cells at key {key!r} ({len(self.slots)} placed)")
+            if t:
+                self.slots[key]["tight"] = t
+            if g.cut != (None, None):
+                self.slots[key]["x"] = x          # a strip is placed by its cut column, not by its ink
 
     @staticmethod
-    def _prop_metrics(g: Glyph) -> Tuple[int, int]:
-        """(left, right) for a proportional slot. Ink starts at column 1 at the
-        earliest (``apply`` shifts the bitmap to match), so the advance is always
-        FUN_00185770's ``right - left + 3``."""
+    def _edges(g: Glyph, tight=False) -> Optional[Tuple[int, int, int, int]]:
+        """(first column, last column, tight left, tight right) of a glyph's bitmap
+        as a slot places it: its ink, and the sides drawn without a blank column
+        (None for a blank glyph). A strip of a wider cluster (``Glyph.cut``) ends on
+        its cut column, not on its ink, and is always tight there, so the strips of
+        one cluster abut. Ink of 1 or 2 columns drops the sides it cannot hold
+        (right >= left needs 1 + tight sides columns)."""
         if g.bounds is None:
-            w = max(2, min(18, (g.advance_hint or 6) - 2))
-            return 1, w                       # blank slot with a usable advance
-        left, right = g.bounds
-        shift = 1 - left if left < 1 else 0
-        return 1 if shift else left, min(19, right + shift)
+            return None
+        lt, rt = tight_sides(tight)
+        a, b = g.bounds
+        cut_l, cut_r = g.cut[0] is not None, g.cut[1] is not None
+        if cut_l:
+            a, lt = g.cut[0], 1
+        if cut_r:
+            b, rt = g.cut[1], 1
+        w = b - a + 1
+        if lt and rt and w < 3:
+            lt, rt = (lt, 0) if not cut_r else (int(cut_l), rt)
+        if w < 2:
+            lt, rt = int(cut_l), int(cut_r)
+        return a, b, lt, rt
 
     @staticmethod
-    def _wide_prop_metrics(g: Glyph) -> dict:
-        """(left, right) for a proportional letter placed in a wide cell. The printer
-        draws a fixed cell's columns 0-18 only (FUN_00184188: the quad is the advance,
-        19 px), so ink starts at column 1, or at column 0 when it is 19-20 wide (then
-        cut to 19 columns)."""
-        w = min(g.ink_width, 19)
-        return {"left": 1, "right": w} if w <= 18 else {"left": 0, "right": w - 1}
+    def _prop_metrics(g: Glyph, tight=False) -> Tuple[int, int, str, int]:
+        """(left, right, tight sides, x) of a proportional slot; ``x`` is how far
+        ``apply`` shifts the bitmap. The printer (FUN_00184b30 -> FUN_00184188) draws
+        the image from column left - 1 to right + 1 and advances right - left + 3
+        (FUN_00185770), so left is at least 1 and right at most 18. Normally the ink
+        sits at left..right, as in every retail pair: a blank column each side, 2 px
+        between two letters. A tight side (``tight_sides``: True = both) moves that
+        edge of the ink onto the drawn edge column, so a joining stroke meets its
+        neighbour's (the advance shrinks by one per tight side). The other side keeps
+        its blank column, so a letter that does not join (alef, dal, reh, waw, the
+        comma) still stands apart."""
+        e = GlyphSet._edges(g, tight)
+        if e is None:
+            w = max(2, min(MAX_RIGHT, (g.advance_hint or 6) - 2))
+            return 1, w, "", 0                # blank slot with a usable advance
+        a, b, lt, rt = e
+        w = b - a + 1
+        # bitmap columns a..b go to image columns s..s+w-1; left = s + lt, right = s + w - 1 - rt
+        s = max(1 - lt, min(a, MAX_RIGHT + 1 - w + rt))
+        left = s + lt
+        return left, max(left, min(MAX_RIGHT, s + w - 1 - rt)), sides_text(lt, rt), s - a
+
+    @staticmethod
+    def _wide_prop_metrics(g: Glyph, tight=False) -> Tuple[int, int, str, int]:
+        """(left, right, tight sides, x) of a proportional letter placed in a wide
+        cell. The printer draws a fixed cell's columns 0-18 at the pen (FUN_00184188:
+        the quad is 19 px) and ``$xx7`` sets the pen step (``xx7``), so the letter
+        sits where a proportional slot puts it: ink from column 1, or from column 0
+        on a tight left side or when it is 19-20 wide (then cut to 19 columns).
+        ``left`` is that column and ``width`` reads the pair like FUN_00185770: one
+        column less per tight side."""
+        e = GlyphSet._edges(g, tight)
+        if e is None:
+            return GlyphSet._prop_metrics(g)      # a blank piece: the advance a proportional slot gives it
+        a, b, lt, rt = e
+        w = min(b - a + 1, FIXED_ADVANCE)
+        s = 0 if lt or w > MAX_PROP_INK else 1
+        return s, s + w - 1 - rt, sides_text(lt, rt), s - a
 
     def width(self, key: str) -> int:
         s = self.slots[key]
@@ -696,13 +813,46 @@ class GlyphSet:
             bm = g.bitmap
             centred = shift_x(bm, (CELL_W - g.ink_width) // 2 - g.bounds[0]) if g.bounds else bm
             if s["tier"] == "prop":
-                aligned = shift_x(bm, s["left"] - g.bounds[0]) if g.bounds and g.bounds[0] != s["left"] else bm
-                font.set_cell(s["cell"] + PROP_CELL_SHIFT, aligned)
+                # the ink starts at column left, or at left - 1 on a tight left side
+                x = s["x"] if "x" in s else s["left"] - tight_sides(s.get("tight"))[0] - g.bounds[0] if g.bounds else 0
+                font.set_cell(s["cell"] + PROP_CELL_SHIFT, shift_x(bm, x) if x else bm)
                 font.set_metrics(s["cell"], s["left"], s["right"])
             if s.get("pw") and g.bounds:
-                font.set_cell(s["cell"], shift_x(bm, s["left"] - g.bounds[0]))
+                font.set_cell(s["cell"], shift_x(bm, s["x"] if "x" in s else s["left"] - g.bounds[0]))
                 continue
             font.set_cell(s["cell"], centred)
+
+    def drawn(self, key: str) -> Tuple[int, int, int]:
+        """(image cell, first column, last column) the printer draws for a slot:
+        columns left - 1 .. right + 1 of cell + 0x240 for a proportional slot,
+        columns 0-18 of the cell itself for a wide one (FUN_00184b30)."""
+        s = self.slots[key]
+        if s["tier"] == "prop":
+            lo = s["left"] - 1 if s["left"] else 0
+            return s["cell"] + PROP_CELL_SHIFT, lo, min(CELL_W - 1, lo + self.width(key) - 1)
+        return s["cell"], 0, FIXED_ADVANCE - 1
+
+    def clipped(self, font: Font) -> List[str]:
+        """Problems of the images in ``font``: a slot with ink outside the columns
+        the printer draws, and a tight side whose ink is not on the edge of the
+        slot's advance (a strip, placed by its cut column, is exempt from that).
+        A wide cell's centred image is not checked: a full-width letter is the
+        font's own business."""
+        bad = []
+        for key, s in self.slots.items():
+            if s["tier"] != "prop" and not s.get("pw"):
+                continue
+            cell, lo, hi = self.drawn(key)
+            ib = font.ink_bounds(cell)
+            if ib is None:
+                continue
+            if ib[0] < lo or ib[1] > hi:
+                bad.append(f"{key}: the image's ink {ib} is outside the drawn columns {lo}..{hi}")
+            lt, rt = tight_sides(s.get("tight"))
+            end = lo + self.width(key) - 1            # the last column of the slot's advance
+            if "x" not in s and ((lt and ib[0] != lo) or (rt and ib[1] != end)):
+                bad.append(f"{key}: tight {s.get('tight')} but the ink {ib} is not on the edge of {lo}..{end}")
+        return bad
 
     # persistence
     def to_json(self) -> str:
@@ -1295,6 +1445,117 @@ def self_test() -> int:
         check(False, "a glyph set made for another model refused")
     except GlyphError:
         check(True, "a glyph set made for another build/unlock is refused")
+
+    # tight sides: a joining side has its ink on the drawn edge (left - 1 or right + 1),
+    # a side that does not join keeps its blank column
+    def box(a0, a1):
+        return [[3 if a0 <= x <= a1 and 4 <= y < 18 else 0 for x in range(20)] for y in range(24)]
+    j8 = Glyph("u:j", box(1, 8))                          # 8 px
+    pm = {sd: GlyphSet._prop_metrics(j8, sd)[:3] for sd in ("", "l", "r", "lr")}
+    check(pm[""] == (1, 8, "") and pm["l"] == (2, 8, "l") and pm["r"] == (1, 7, "r") and pm["lr"] == (2, 7, "lr")
+          and GlyphSet._prop_metrics(j8, True)[:3] == pm["lr"],
+          f"per-side metrics of an 8 px glyph: none {pm['']}, left {pm['l']}, right {pm['r']}, both {pm['lr']}")
+    check([r - l + 3 for l, r, _ in pm.values()] == [10, 9, 9, 8],
+          "advance 10 / 9 / 9 / 8: one column less for each joining side")
+    shapes = {"u:init": (1, 8), "u:alef": (1, 3), "u:medi": (2, 9), "u:fina": (1, 6), "u:lig": (0, 19),
+              "u:lig1": (0, 18), "u:dot": (5, 5), "u:two": (4, 5)}
+    want_sides = {"u:init": "l", "u:medi": "lr", "u:fina": "r", "u:lig": "lr", "u:lig1": "r", "u:dot": "lr",
+                  "u:two": "lr"}
+
+    def tight_set(**kw):
+        gs_ = GlyphSet("tight")
+        for k, (a0, a1) in shapes.items():
+            gs_.add(Glyph(k, box(a0, a1)))
+        gs_.allocate(list(shapes), mj, tight=dict(want_sides), **kw)
+        f_ = Font.blank()
+        gs_.apply(f_)
+        return gs_, f_
+    tg8, f8 = tight_set()
+    drawn = {k: (f8.ink_bounds(tg8.drawn(k)[0]), tg8.drawn(k)[1:]) for k in shapes}
+    check(all(tg8.slots[k]["tier"] == "prop" for k in shapes)
+          and all(drawn[k][0][0] == drawn[k][1][0] for k in ("u:init", "u:medi", "u:lig"))
+          and all(drawn[k][0][1] == drawn[k][1][1] for k in ("u:fina", "u:medi", "u:lig", "u:lig1"))
+          and drawn["u:alef"][0][0] == drawn["u:alef"][1][0] + 1 and drawn["u:alef"][0][1] == drawn["u:alef"][1][1] - 1
+          and drawn["u:init"][0][1] == drawn["u:init"][1][1] - 1 and drawn["u:fina"][0][0] == drawn["u:fina"][1][0] + 1
+          and "tight" not in tg8.slots["u:alef"],
+          "a joining side's ink reaches the drawn edge column; a non-joining side (alef, init's right, "
+          "fina's left) keeps one blank column")
+    check(tg8.slots["u:lig"]["right"] <= MAX_RIGHT and tg8.slots["u:lig"]["left"] >= 1 and tg8.clipped(f8) == []
+          and "tight" not in tg8.slots["u:dot"] and tg8.slots["u:two"]["tight"] == "l",
+          "a 20 px ligature tight on both sides and a 19 px one tight on one side stay proportional, nothing "
+          "outside the drawn columns; a 1 px dot keeps both blank columns, a 2 px one joins on one side")
+    g19 = GlyphSet("w")
+    g19.add(Glyph("u:w", box(1, 19)))
+    g19.add(Glyph("u:e", box(2, 19)))
+    g19.allocate(["u:w", "u:e"], mj, prop_wide=True)
+    f19 = Font.blank()
+    g19.apply(f19)
+    check(g19.slots["u:w"]["tier"] == "wide" and g19.slots["u:w"].get("pw") and g19.width("u:w") == 20
+          and f19.ink_bounds(g19.slots["u:w"]["cell"]) == (0, 18)
+          and g19.slots["u:e"]["tier"] == "prop" and (g19.slots["u:e"]["left"], g19.slots["u:e"]["right"]) == (1, 18)
+          and g19.clipped(f19) == [],
+          "19 px of ink with no joining side takes a wide cell, drawn from its column 0; 18 px that reach "
+          "column 19 are moved to columns 1-18 of a proportional image (right + 1 stays inside the cell)")
+
+    # the same letters forced into wide cells (pw): the fixed quad is columns 0-18 at the pen and
+    # $xx7 gives the pen step, so a line prints exactly as with proportional slots
+    def printed(gs_, f_, keys):
+        pen, cols = 0, {}
+        for k in keys:
+            cell, lo, hi = gs_.drawn(k)
+            bm = f_.cell(cell)
+            for x in range(lo, hi + 1):
+                if any(bm[y][x] for y in range(24)):
+                    cols[pen + x - lo] = tuple(bm[y][x] for y in range(24))
+            pen += FIXED_ADVANCE + gs_.xx7(k) if gs_.slots[k].get("pw") else gs_.width(k)
+        return pen, cols
+    line = ["u:fina", "u:medi", "u:init", "u:alef", "u:lig1", "u:medi", "u:dot", "u:two", "u:init"]
+    tw8, fw8 = tight_set(wide_only=True, prop_wide=True)
+    upto18 = [k for k in line if k != "u:lig1"]
+    p_prop, p_wide = printed(tg8, f8, upto18), printed(tw8, fw8, upto18)
+    check(all(tw8.slots[k].get("pw") for k in line) and p_prop == p_wide
+          and tw8.xx7("u:medi") == 8 - FIXED_ADVANCE and tw8.xx7("u:alef") == 5 - FIXED_ADVANCE,
+          f"forced into wide cells, the same line prints pixel for pixel ({p_prop[0]} px; $xx7 "
+          f"{[tw8.xx7(k) for k in line[:4]]})")
+    check(tw8.width("u:lig1") == 19 and tg8.width("u:lig1") == 20 and fw8.ink_bounds(tw8.slots["u:lig1"]["cell"]) == (0, 18)
+          and [c.split(":")[1] for c in tw8.clipped(fw8)] == ["lig", "lig"],
+          "a wide cell shows 19 columns: 19 px of ink joining on the right starts at the pen (no blank "
+          "column before it), and the 20th column of a 20 px ligature is not drawn (clipped() says so)")
+    # with one proportional cell left, the 20 px ligature gets it (a wide cell would cut its
+    # last column) although a narrower letter comes before it in the order
+    import copy as _copy
+    one = _copy.copy(mj)
+    one.prop = list(mj.prop[:1])
+    g1c = GlyphSet("one")
+    for k in ("u:medi", "u:lig"):
+        g1c.add(Glyph(k, box(*shapes[k])))
+    g1c.allocate(["u:medi", "u:lig"], one, prop_wide=True, tight=dict(want_sides))
+    f1c = Font.blank()
+    g1c.apply(f1c)
+    check(g1c.slots["u:lig"]["tier"] == "prop" and g1c.slots["u:medi"].get("pw") and g1c.clipped(f1c) == [],
+          "the last proportional cell goes to the letter that only fits there (a 20 px ligature), not to the "
+          "more frequent narrow one before it: nothing is cut")
+    p_prop = printed(tg8, f8, line)
+    gaps = [x for x in range(p_prop[0]) if x not in p_prop[1]]
+    check(p_prop[0] == 72 and gaps == [0, 23, 24, 28, 29, 57, 59, 62, 71],
+          f"in the printed line, joined sides touch and every other side shows its blank column ({gaps})")
+    # a strip of a wider cluster: placed by its cut column, tight there, whatever its ink
+    st = Glyph("s:t:1@0.0,0.0#1/3", box(3, 15))
+    st.cut = (1, 17)
+    last = Glyph("s:t:1@0.0,0.0#2/3", box(1, 4))
+    last.cut = (1, None)
+    gst = GlyphSet("strip")
+    gst.add(st)
+    gst.add(last)
+    gst.allocate([st.key, last.key], mj, tight={st.key: "lr", last.key: "l"})
+    fst = Font.blank()
+    gst.apply(fst)
+    s1, s2 = gst.slots[st.key], gst.slots[last.key]
+    check(gst.width(st.key) == 17 and s1["tight"] == "lr" and fst.ink_bounds(gst.drawn(st.key)[0])[0] == gst.drawn(st.key)[1] + 2
+          and gst.width(last.key) == 5 and s2["tight"] == "l" and "x" in s1 and gst.clipped(fst) == []
+          and GlyphSet.from_json(gst.to_json()).slots[st.key]["x"] == s1["x"],
+          "a middle strip is drawn as its 17 cut columns (blank columns at the cut kept), the last strip "
+          "from its cut to one blank column after its ink")
 
     # patches
     new, rep = apply_patches(us_elf, unlock_patches("jp"))

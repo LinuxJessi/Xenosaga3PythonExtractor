@@ -5,6 +5,267 @@ to benefit from it. (Same convention as the Xenosaga I kit's
 `docs/UPDATES.md`; this file starts with the first improvement run ported
 back from that project.)
 
+## 2026-11-30 — The items left open
+
+Self-tests pass; nothing in this entry was booted.
+
+* **A letter that only fits a proportional cell gets one.** Ink of 20
+  columns fits a proportional slot that joins on both sides, but a
+  fixed-width cell shows 19 and cut the last column. Such letters are now
+  placed first, so the proportional cells never run out under them. If a
+  project has more of them than cells, the build log has a warning that
+  names them.
+* **Marks the font raises or lowers** (Arabic vowel signs) are compared at
+  the height they are drawn at when two letters are tested for touching.
+
+## 2026-11-30 — After the final review by four outside models
+
+GPT Astra, Gemini Pro, Kimi Pro and DeepSeek Pro read this round's changes
+(the brief and their answers are in the workspace's `docs/panel/`). Each
+point below was reproduced here before it was changed. Self-tests pass;
+nothing in this entry was booted.
+
+* **The portrait guide (344 px) is set only where the original lines show
+  a portrait:** for a speaker whose original lines in the scene all keep
+  to 344 px. A speaker with a wider original line there (a reporter, a
+  voice off screen) keeps the window's 469 px and no longer gets a
+  warning about a portrait.
+* **Joining without a script tag.** `lang-scan --tight` run with no
+  `--script` now finds the partner letter from the letters themselves
+  (the editor always named the script). Same rule as the Episode II kit.
+* **A copy takes its place only when it is whole.** A finished image kept
+  from a run that could not publish it is still there when a later copy
+  is refused for lack of room.
+* **An output that cannot be read is not replaced** (it might be an
+  untouched original).
+* **A disc reopened as part of a pair** drops the catalog it had alone, so
+  a save is judged by the set as it is now.
+* **Import TSV:** text changed while the check was running is checked
+  again, and the project is compared once more after the checkpoint.
+  A state that is neither `done` nor `draft` is left out, and the note
+  says so.
+* **Check project** drops an answer about text you edited meanwhile and
+  asks you to check again.
+* **The first save retry comes after 5 s** (it was 10).
+* **Two builds that find the same stale lock:** only one takes it over.
+  A lock file with junk in it ages out after a minute.
+* **The cache's size limit counts only what it can remove.** The size of
+  an added letter is measured again when its font file changes.
+* **A disc that cannot be read** no longer leaves the previous line open
+  for editing. The disc is not changed while the open project's last
+  edits could not be saved.
+* **Guide:** which Arabic letters keep a gap, what a failed build leaves,
+  the state column on import, the free room a build needs (about 10 GB),
+  the order of the first screens, how to open the disc in PCSX2.
+* **Left open then, done since** (the entry above): a letter too wide for
+  the fixed-width cell it lands in, and marks raised or lowered by the
+  font.
+
+## 2026-11-28 — Start of the game: the first screens, in play order
+
+* **A "Start of the game" group opens the left column** (By type). It
+  lists the first screens a player meets, in the order they come: the
+  Episode II clear data check, Settings, Display Adjustment, Finish
+  Settings, the opening scene, then Load from CONTINUE and from DATA. Each
+  screen shows how many of its lines are done. A click lists its lines in
+  the order they appear.
+* **Translate these first.** A test build shows them at once: the menus
+  as soon as the title screen is up, the opening caption a few seconds
+  into a new game, the first voiced line a little over two minutes in.
+* **Each of these lines says where it is.** The right column has a
+  *Screen* line, for example "Start of the game › Settings".
+* **The rows were read off the game.** One build gave every candidate row
+  its own number, and each screen was walked in PCSX2 (USA Disc 1). Yes
+  and No are rows 0116 and 0117 on every prompt, OK is 0030, Skip is
+  0158. The Settings screen of a new game has four rows; Cursor Memory,
+  Default, Game Controls and Message Skip are not on it.
+* **Rows the walk did not show are listed after the seen ones:** other
+  answers and memory card errors of the same screen. The power-on
+  messages (no memory card, no controller) were not seen at all and are
+  marked so.
+* **The title screen's words are a picture.** NEW GAME, CONTINUE, DATA and
+  DISC 1 are in `mnu\us\titleobj.xtx`, the logo and the copyright line in
+  `mnu\us\title1.png`. The node *Not in this editor* says so.
+  `image-export` and `image-import` can redraw them (checked on disc
+  copies, not in the game).
+* **The Japan discs get the same group.** Their files and row numbers are
+  the same under `jp`. That was read side by side, not booted.
+* **Width guide of voiced scene lines beside a portrait:** 344 px, for a
+  speaker whose original lines in the scene all keep to it (measured on
+  the original text, not traced in code; seen in PCSX2 2026-11-28). A
+  speaker with a wider original line there is shown without a portrait
+  and keeps the window's 469 px. The
+  editor's warning, the Limits line and the preview's dashed line say
+  "the speaker's portrait" for these lines.
+* *To benefit:* open the editor. Nothing to change in a project.
+
+## 2026-11-28 — Added letters sit like the game's own, a beginner's guide
+
+* **Letters added to the game's font match the letters around them.** A
+  language that lacks a few letters (French `œ Œ Ÿ`, German `„ “`, Polish
+  `ą ę ł`, Turkish `ğ ş ı`…) gets them drawn from a font. They were drawn
+  at 20 px on row 17, the size for a whole new alphabet: an added `œ` stood
+  3 px taller and 2 px higher than the `c` and `u` beside it. The build now
+  measures the disc's own `x` and draws the added letters with the same
+  x-height on the same baseline (USA discs: 15.5 px on row 19 with the
+  kit's DejaVu Sans; the Japan font's letters are taller, 19.25 px on row
+  18). The preview shows the same. A project that names `px` or `baseline`
+  in its target keeps them.
+* **A project can really pin `"unlock": "none"`.** The key was dropped when
+  the project was read, so the pin never reached the build.
+* **Simple mode says the limit in plain words:** "Keep each line under
+  469 px wide". The byte limit of a dialogue page (16,000) and its counter
+  show in Advanced, and in Simple mode only when a text gets near a limit.
+* **TSV import: a line with the same text takes its state cell.** Mark a
+  checked draft `done` in the spreadsheet and the import says "1 changing
+  state only". A file with no state column leaves states alone.
+* **The suggested project name has no "(Disc 1)" in it.** One project
+  covers both discs.
+* **A beginner's guide,** [TRANSLATING-GUIDE.md](TRANSLATING-GUIDE.md):
+  every step from the first double-click to the game, the keys, the codes
+  to keep, saving and backups, and what to do when something goes wrong.
+  The **Guide** link at the top of the editor opens it. Its pictures show
+  the page as it is now.
+* **A build says at once when the drive is too full.** Where the discs
+  cannot be cloned (Windows; a Mac or Linux drive of another kind) the
+  build copies both images, about 9 GB. It now checks the free room before
+  the first copy and stops with "not enough free space", the room there is
+  and the room it needs. The Episode II kit already did this.
+* **Check project is dimmed until there are discs and a project**, like
+  Build, and its tooltip says which step comes first.
+* **From an independent review of the Episode II editor,** where the two
+  kits share the code:
+  * **Import TSV** never puts a tab or the word `done` into a translation.
+    A notes column after the state, an empty state cell and a header row
+    that a sort moved are all read correctly.
+  * A project's hand-set `px`, `baseline` or `"unlock"` survives a second
+    click on the same language in the Language setup.
+  * A build with **replace if it exists** refuses to replace files that
+    are untouched original discs.
+  * The disc is not changed while the open project's last edits could not
+    be saved. The "file gone" question waits until an open dialog is
+    closed. The whole-project check can no longer leave Build disabled.
+  * The font list of a language the kit's font serves starts with that
+    font, so another choice can be undone.
+* *To benefit:* build again. Nothing to change in a project.
+
+## 2026-11-28 — Joining letters meet in the game
+
+* **Arabic, N'Ko and the other joining scripts are drawn joined.** The game
+  shows a letter's image from column left - 1 to right + 1 and moves the pen
+  by that width (`FUN_00184b30`, `FUN_00185770`, `FUN_00184188`). With the
+  ink at left..right that leaves a blank column on each side, a gap in every
+  join. The build now asks the font which sides of each glyph join and puts
+  the ink on the drawn edge there. Sides that do not join keep their blank
+  column, so alef, dal, reh, waw, the comma and the full stop stand apart.
+  The same fix as in the Episode II kit.
+* **On by default** for Arabic, Syriac, N'Ko, Adlam, Mandaic, Hanifi
+  Rohingya, Mongolian, Devanagari, Bengali and Gurmukhi. Language setup has
+  a checkbox for it (Advanced): *letters touch (joining scripts)*. A project
+  file can carry `"tight": false`. On the command line: `lang scan --tight`.
+* **The sides come from the font alone.** Each cluster is also shaped
+  between two letters of its script that join on both sides. A preview of
+  one line and a build of the whole project give a glyph the same sides.
+* **Letters in fixed-width cells join the same way.** They get the same
+  sides and the same advance through `$xx7`.
+* **The preview shows what the game shows.** *Try it* and the row preview
+  draw each image only between the columns the game draws.
+* **Scripts that do not join keep the font's spacing, one column further
+  right.** The metric pair now covers the glyph's own advance box, so the
+  last column of the box is drawn. A wide letter cut into two strips (Ш, Ж,
+  Щ, Ю at 20 px) is whole. Ink that hangs outside the box widens the drawn
+  columns.
+* Seen in PCSX2 2.9.175 on USA Disc 1, each disc built by the editor: Arabic
+  and N'Ko joined on the Settings screen, in the opening caption and in the
+  first dialogue box; an Arabic line forced into fixed-width cells, the same
+  picture as the proportional one; Russian with Ш, Ж, Щ and Ю whole. Details
+  and what is still unseen: `docs/TRANSLATION-EDITOR.md`, *Joining letters*.
+* *To benefit:* build again. A project in a joining script needs no change.
+
+## 2026-11-28 — Fixes taken from the Episode II editor
+
+The two editors were ported from the Episode I editor and then fixed
+separately. This entry brings over the fixes Episode II had and this one
+lacked. All of it is in the translation editor; see
+[TRANSLATION-EDITOR.md](TRANSLATION-EDITOR.md).
+
+* **A line with letters drawn from a font gets a width.** French `œ`,
+  German `„ “`, Polish `ł` and the like are counted as an `m`. Such a line
+  now shows its width, gets the warning when it is wider than its box, and
+  can be wrapped with *Wrap to fit*. A line in a whole new script (Greek,
+  Russian, Arabic on the USA discs) shows "about N px wide (estimate)". The
+  estimate is orange at most and never gives the over-guide warning.
+  *Wrap to fit* works for left-to-right scripts.
+* **"N new letter(s): the byte count is an estimate" is a grey note.** It
+  was a warning on every line of a new script, and the build summary
+  counted it.
+* **Simple mode hides what has nothing to translate.** Debug prints, script
+  identifiers, unused strings and the keyword rows no longer show as 0/0
+  categories. Advanced shows the keyword rows (they are locked); Advanced
+  with *Show hidden lines* shows the rest.
+* **Lines typed before a project exists are safe.** Leaving the page asks
+  first. Opening a project that already translates one of those lines
+  asks which text to keep. The lines stay with the disc set they were typed
+  on.
+* **A project for another disc set is read-only.** The page says which
+  discs the project is for and which are open, in words. Nothing is typed
+  or saved into it, and the server refuses such a save. A project made
+  while one disc was found alone still offers *Use both discs*.
+* **A project still saves when its disc is gone.** With the disc image
+  moved or its drive unplugged, saving and backups answered "no such disc
+  image". They go on now.
+* **The disc picker checks the whole image.** A copy with a same-size
+  change inside a file (a texture mod, a translation written in place) kept
+  the retail id and was listed as an untouched disc. Each image with retail
+  ids is now read once and compared with the retail disc's size and CRC-32
+  (the four retail images, as Redump lists them). Only a match gets the ✓;
+  a copy that differs is listed as a *texture/data-modded copy*; a read
+  still running shows *checking…*. The answer is kept in the cache folder.
+  A build from such a copy says so in its log.
+* **The picker** keeps the *USA Disc 1* / *Japan Disc 2* tag visible when a
+  long name is shortened, says "Click a disc, then Select. A double-click
+  opens it at once.", and no longer prints the word "null" under the list.
+* **Translation memory** does not copy a choice whose number of lines is
+  not its number of options, and says so.
+* **TSV** has a fourth column, `state`. On import a line with the same text
+  keeps its state, a changed line becomes a draft, a new line takes its
+  state cell. Three-column files still import.
+* **Click a code chip** in the original text to put that code into the
+  translation box at the cursor.
+* **The Try it box** says that it is drawing until the first picture comes.
+* **The first read of a disc set** says how long it takes (about half a
+  minute) and counts the seconds.
+* **Before a project exists** the header says "no project yet (step 2)"
+  instead of naming a language nobody chose. The Step 2 card says the same
+  as the Language setup about French and German (a few letters added, with
+  nothing to choose) and has its own text on the Japan discs.
+* **A Guide link** in the header opens the beginner's guide.
+* **Font ranking.** "Palatino" was taken as named after "Latin" and came
+  first for every Latin-script language. A font is now named after a
+  language or script only by whole words of its name.
+* **`pa-Arab-PK` and similar codes** resolve to their longest listed
+  prefix (Punjabi in Shahmukhi, right to left), not to the bare language.
+* **A broken language setup** is reported on each line as "the language
+  setup is not valid", not checked as a built-in language.
+* **No free port:** the kit says so and stops. It used to open
+  `localhost:0`.
+* **Windows builds.** When another program holds the output open, the
+  finished and verified image is kept as `.partial` and the message says
+  what to do; it used to be deleted. A lock left by a build that crashed no
+  longer blocks every later build.
+* **A cold read of one disc set** no longer makes checks on a set already
+  read wait for it.
+* Small things: "1 row", "1 line" instead of "1 rows"; the step 1 label
+  says "could not read …" after a failed read instead of "reading …" for
+  ever; two Episode I leftovers removed from the page (a token class and a
+  font chip no Episode III line can reach).
+* New self-test: `python txeditor_page.py selftest` parses the page's
+  script and runs its rules in node. It is part of `cli.py self-test` and
+  `tx-selftest`.
+* *To benefit:* nothing to do. The first time each disc set is opened after
+  this update it is read again (half a minute), because the cache is keyed
+  by the code that made it.
+
 ## 2026-11-27 — Room for Korean, Chinese and other large alphabets
 
 * **New letters no longer run out at 174.** The USA executable has 174 free

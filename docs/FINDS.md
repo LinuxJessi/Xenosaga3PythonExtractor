@@ -15,9 +15,10 @@ says otherwise.
 md5 SLUS_213.89 (disc1) == md5 SLUS_214.17 (disc2) == 0ef759d006731b465da05f475f24c233
 ```
 
-Only the filename differs — the PS2 firmware uses the title ID to recognise
+Only the filename differs: the PS2 firmware uses the title ID to recognise
 which disc is in the tray. Disc-switching logic is entirely data-driven; the
-same 4.5 MB MIPS ELF runs both halves of the game.
+same 4.5 MB program (a MIPS ELF, the PS2's kind of executable) runs both
+halves of the game.
 
 ## "KOS-MOS" is a literal C++ field
 
@@ -27,7 +28,7 @@ A string in the binary reads:
 pKosmos->rsrc[XAct_Rsrc_XAP_Ext2]
 ```
 
-So the main character isn't just an art asset — she has a dedicated pointer
+So the main character isn't just an art asset: she has a dedicated pointer
 in the engine's actor table. (Mildly funny because Jessi's parent workspace
 directory is also named `KOS-MOS/`.)
 
@@ -36,13 +37,13 @@ directory is also named `KOS-MOS/`.)
 Eight modules with the `PsII` prefix link into SLUS:
 `PsIIlibcdvd · PsIIlibdma · PsIIlibgraph3000 · PsIIlibipu · PsIIlibkernl3000 ·
 PsIIlibmc · PsIIlibpkt · PsIIlibsdr`. The `3000` suffix is the
-PlayStation 2 SDK Series 3000 build; the rest are MonolithSoft wrappers.
+PlayStation 2 SDK (Sony's developer kit) Series 3000 build; the rest are MonolithSoft wrappers.
 
 ## MatuzawaTest — a programmer's debug toggle
 
 The string `?MatuzawaTest: NODEBUG` is preserved verbatim, along with
 `CF Debug Flags` and `DEBUGPAUSE:`. Matsuzawa (松澤) was one of the
-engineers on the team — they left a personal feature-flag in the shipped
+engineers on the team, who left a personal feature-flag in the shipped
 build. (PS2-era games shipped with debug stubs all the time; it just wasn't
 common to keep a name attached.)
 
@@ -57,7 +58,7 @@ ScisTest.euc.c        XstAnimTest.euc.c
 ```
 
 The `.euc.c` extension is the MonolithSoft convention for **EUC-JP-encoded
-C source** (so the comments can be in Japanese without needing UTF-8). The
+C source** (EUC-JP is a way of storing Japanese text) (so the comments can be in Japanese without needing UTF-8). The
 test harness clearly lived in the same build target as the shipped game.
 
 ## CRI middleware was frozen 10 months before release
@@ -85,9 +86,9 @@ happened.)
 ## Subtitles ship as separate text files
 
 Every `mov/*.sfd` cutscene has a `evt/us/{stem}.txt` companion with the
-dialogue in tab-separated form — character timing on the left,
+dialogue in tab-separated form: character timing on the left,
 speaker-tagged line on the right. The first row sets visual style with
-control codes like `$ay375;$xx0,24;$rubyy-4;$col707070;` — vertical
+control codes like `$ay375;$xx0,24;$rubyy-4;$col707070;`: vertical
 position, baseline-style, ruby (furigana) annotation, and color. So the
 game's subtitle renderer supported ruby characters natively even though
 the US release doesn't use any.
@@ -102,12 +103,12 @@ XAct_Rsrc_XHR    XAct_Rsrc_XST
 ```
 
 "XAct" is the engine's actor/asset system. `XAP_Ext2` exists as a slot for
-secondary animation packs — implying actors can have layered animation
+secondary animation packs, implying actors can have layered animation
 banks (probably for combos or scripted overrides).
 
 ## `credit.bin` is actually the boot logos
 
-Turns out `mnu/credit.bin` isn't credits at all — and it's not obfuscated.
+Turns out `mnu/credit.bin` isn't credits at all, and it's not obfuscated.
 It's a tiny container holding **four concatenated JPEG images**: the
 publisher (Bandai Namco Games) and developer (MonolithSoft) splash
 screens that play at boot, plus two more. Each was extracted to
@@ -125,8 +126,8 @@ MAT %2.2f / %2.2fMB
 XEP %2.2f / %2.2fMB
 ```
 
-So the engine had a built-in memory-budget HUD broken down by resource
-type (`ALL`, `MAT` = materials, `XEP` = event package, etc.). Probably
+So the engine had a built-in memory-budget display (a HUD, drawn over the
+game) broken down by resource type (`ALL`, `MAT` = materials, `XEP` = event package, etc.). Probably
 behind one of those Matuzawa debug flags.
 
 ## Dual-purpose mg1 minigame
@@ -142,7 +143,7 @@ engine (BMPs instead of XTX), suggesting a different team built it.
 
 ## Cheat codes in the mini-game overlay
 
-`OV04.OVL` (the HaKox block-puzzle mini-game) answers pad sequences with
+`OV04.OVL` (the HaKox block-puzzle mini-game) answers button sequences on the controller with
 these messages, on every image: `FREE ALL STAGE!`, `NOW SOUND TEST!`,
 `SECRET STAGE!`, `EDIT LIMITED/UNLIMITED!`, `STAGE RAPIDLOAD!` /
 `STAGE ONMEMORY!` and `MASTER CODE ON!`, with `RETAIL MODE!` and
@@ -151,7 +152,7 @@ debug display. The USA build adds `NORMAL MODE!` / `PHOTO MODE!`, which the
 Japanese disc and the prototype lack.
 
 *Checked 2026-11-21: the strings are in OV04 on USA Disc 1 and 2, Japan Disc
-1 and the prototype. The pad sequences themselves were read from the overlay
+1 and the prototype. The button sequences themselves were read from the overlay
 on 2026-11-05 and have not been tried in the running game.*
 
 ## `x3` and `x3u`

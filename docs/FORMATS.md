@@ -1,5 +1,18 @@
 # File formats
 
+**Who this page is for.** This page is for people who want to write their
+own tools, check the kit's work, or understand a file down to the byte. You
+do not need it to use the kit. To look at the game's files, see
+[BROWSING.md](BROWSING.md); to change them, see [MODDING.md](MODDING.md).
+
+**What's here:**
+
+* a table of every format, what the kit can read and write, and a link to
+  its section;
+* one section per format: the disc's indexes, packages, pictures, textures,
+  models, scripts, menu text, databases, subtitles, fonts, sound and movies;
+* a last section on what is [not decoded](#17-not-decoded) yet.
+
 The byte layout of every format the kit reads or writes, and how each was
 proven. This page is the map: one section per format, short enough to read in
 one go, each ending with the module that implements it (its docstring is the

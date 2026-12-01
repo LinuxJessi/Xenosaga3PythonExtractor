@@ -143,6 +143,18 @@ OBJ_LIMITS = {"synopsis.txd": (0xFF800, "it is read to 0x1F00000 in 2,048-byte s
 # OV02.OVL) and table strings are NOT traced: no guide.
 GUIDES = {"event": 469, "box": 469, "think": 469, "system": 469, "choice": 480, "npc": 426}
 SB_SCRATCH_LIM = 16000
+# A voiced scene line (talk.EvtMsg) of a speaker who has a face portrait: the portrait
+# sits over the end of the window, so less of the line shows than the window holds.
+# Seen in PCSX2 on 2026-11-28: a 426 px line of Blue Testament ran under his portrait.
+# Not traced in the code; measured on the original text instead. Of the 4,747 voiced
+# lines of the USA discs 99% are at most 344 px wide (the Japanese text keeps to 17
+# full-width characters, 340 px), and the 34 wider ones (up to 435 px) all belong to
+# speakers shown without a portrait (a news reporter, voices off screen). So a speaker
+# whose original lines in a scene all keep to EVENT_FACE_PX gets that guide; one with a
+# wider original line there has no portrait in the way and keeps the window's 469
+# (``_event_guides``). A speaker without a portrait whose lines happen to be short gets
+# the narrow guide too: the text cannot tell them apart, and a guide only warns.
+EVENT_FACE_PX = 344
 
 
 @dataclass
@@ -185,8 +197,13 @@ class State:
     notes: List[str] = field(default_factory=list)                  # for the catalog (scripts read by shape...)
 
 
+# ``_LOCK`` guards only the table of sets already read: a cold read (half a
+# minute) holds its own lock (``_READING``, one per set), so the lookups of a set
+# that is read (checks, the whole-project check, a build) do not wait for it,
+# and a second caller for the set being read waits for that one read.
 _STATES: Dict[tuple, State] = {}
 _LOCK = threading.Lock()
+_READING: Dict[tuple, threading.Lock] = {}
 
 
 def _fwd(path: str) -> str:
@@ -423,6 +440,26 @@ def _file_rows(reg, obj: Obj, out_rows: List[dict], slots: Dict[str, Slot]) -> N
             n += 1
 
 
+def _event_guides(sb_rows: List[dict], slots: Dict[str, Slot], face) -> None:
+    """Narrow the width guide of voiced scene lines to what shows beside a speaker's
+    portrait (see EVENT_FACE_PX): per scene and speaker, when no original line of that
+    speaker there is wider. Those rows get ``px_kind`` "face". A speaker with a wider
+    original line in the scene is shown without a portrait: the window guide stays."""
+    groups: Dict[Tuple[str, str], List[dict]] = {}
+    for r in sb_rows:
+        if r.get("use") == "event" and r.get("px") and not r.get("hide"):
+            groups.setdefault((r["grp"], r.get("ctx") or ""), []).append(r)
+    for rs in groups.values():
+        widest = 0
+        for r in rs:
+            slot = slots.get(r["id"])
+            if slot is not None:
+                widest = max([widest] + tc.px_lines(face, r, slot.raw))
+        if widest <= EVENT_FACE_PX < GUIDES["event"]:
+            for r in rs:
+                r["px"], r["px_kind"] = EVENT_FACE_PX, "face"
+
+
 def _set_key(isos: List[str]) -> tuple:
     out = []
     for p in isos:
@@ -438,6 +475,11 @@ def load_set(isos: List[str], cache: bool = True) -> State:
     with _LOCK:
         if cache and key in _STATES:
             return _STATES[key]
+        reading = _READING.setdefault(key, threading.Lock())
+    with reading:                              # one read per set at a time; ``_LOCK`` is free meanwhile
+        with _LOCK:
+            if cache and key in _STATES:
+                return _STATES[key]
         srcs = [textpack.DiscSource(p) for p in isos]
         try:
             reg = srcs[0].region
@@ -467,6 +509,10 @@ def load_set(isos: List[str], cache: bool = True) -> State:
         finally:
             for s in srcs:
                 s.close()
+        try:
+            _event_guides(rows.get("sb") or [], slots, tc.context(isos[0]).faces[FACE])
+        except Exception as exc:                               # noqa: BLE001 - the window guide stays
+            print(f"[txfam] voiced-line guides not narrowed: {type(exc).__name__}: {exc}", file=sys.stderr)
         by_id = {r["id"]: r for fam in rows.values() for r in fam}
         linked: Dict[str, List[str]] = {}
         for krid, found in links.items():
@@ -476,8 +522,10 @@ def load_set(isos: List[str], cache: bool = True) -> State:
             notes = notes[:12] + [f"... and {len(notes) - 12} more scripts read by shape"]
         st = State(list(isos), reg, tc.context(isos[0]), objs, rows, by_id, slots,
                    {rid for rid, s in slots.items() if s.ja}, links, linked, notes)
-        if cache:
-            _STATES[key] = st
+        with _LOCK:
+            if cache:
+                _STATES[key] = st
+            _READING.pop(key, None)            # (a caller already waiting on it finds the set read)
         return st
 
 
@@ -1016,6 +1064,65 @@ def selftest_roles() -> int:
               "a script whose code cannot be read falls back to the shape rule, with a note")
     except Exception as exc:                                       # noqa: BLE001
         check(False, f"a script whose code cannot be read falls back to the shape rule ({type(exc).__name__}: {exc})")
+    # a cold read of one set does not hold up the lookups of a set already read
+    import tempfile
+    import time
+    with tempfile.TemporaryDirectory() as td:
+        pa, pb = os.path.join(td, "a.iso"), os.path.join(td, "b.iso")
+        for f in (pa, pb):
+            open(f, "wb").close()
+        started, release, calls, ended = threading.Event(), threading.Event(), [], []
+
+        class _SlowSource:                     # stands in for a disc that takes long to read
+            def __init__(self, path):
+                calls.append(path)
+                started.set()
+                release.wait(20)
+                raise OSError("the stand-in read ended")
+
+        def reader():
+            try:
+                load_set([pa])
+            except OSError:
+                ended.append(1)
+        real_source, textpack.DiscSource = textpack.DiscSource, _SlowSource
+        kb = _set_key([pb])
+        _STATES[kb] = st
+        t1, t2 = threading.Thread(target=reader), threading.Thread(target=reader)
+        try:
+            t1.start()
+            started.wait(10)
+            t2.start()                         # a second caller for the set being read
+            t0 = time.time()
+            got = load_set([pb])
+            fast = time.time() - t0
+            time.sleep(0.2)
+            n_during = len(calls)
+        finally:
+            release.set()
+            t1.join(30)
+            t2.join(30)
+            textpack.DiscSource = real_source
+            _STATES.pop(kb, None)
+            _READING.pop(_set_key([pa]), None)
+        check(got is st and fast < 1.0 and n_during == 1 and len(ended) == 2,
+              f"while one set is being read, a set already read answers at once ({fast:.2f} s) and a second "
+              f"caller for the first waits for that read ({n_during} read started)")
+    # voiced lines: the guide is what shows beside a portrait, per scene and speaker
+    class _Face:
+        def width_of_bytes(self, b):
+            return len(b) * 10
+
+    def _ev(n, spk, text):
+        r = {"id": f"sb:x#{n:04d}", "use": "event", "px": GUIDES["event"], "grp": "x", "ctx": spk, "ctl": "us", "hide": None}
+        return r, Slot(None, f"{n:04d}", text, ja=False)
+    evs = [_ev(1, "A", b"x" * 20 + b"\\n" + b"y" * 30), _ev(2, "A", b"z" * 25), _ev(3, "B", b"w" * 40),
+           _ev(4, "C", b"v" * 50)]
+    _event_guides([r for r, _s in evs], {r["id"]: sl for r, sl in evs}, _Face())
+    got = [(r["px"], r.get("px_kind")) for r, _s in evs]
+    check(got == [(EVENT_FACE_PX, "face"), (EVENT_FACE_PX, "face"), (GUIDES["event"], None), (GUIDES["event"], None)],
+          f"voiced lines: {EVENT_FACE_PX} px (beside a portrait) for a speaker whose original lines in the scene "
+          f"keep to it; a speaker with a wider original line has no portrait and keeps {GUIDES['event']} ({got})")
     print("selftest", "passed" if ok else "FAILED")
     return 0 if ok else 1
 

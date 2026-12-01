@@ -1,9 +1,23 @@
 # Modding Episode III
 
-Everything the kit can change on a disc, in one place: which command does
-it, which page explains it, and how far each has been checked. The Episode I
-and II kits have a page of the same name; here the detail lives in the pages
-this one links to.
+This page is the map of everything the kit can change on a Xenosaga III
+disc: which command does it, which page explains it, and how far each has
+been checked. The Episode I and II kits have a page of the same name; here
+the detail lives in the pages this one links to.
+
+## In short
+
+* You can change text (any length), add new alphabets, edit the fonts,
+  recolour characters, replace pictures and swap in a same-size cutscene.
+* You give the kit your original disc images (copies of your game discs as
+  one file each). It never changes them. It writes patched copies.
+* Changes that fit where the old file was are written in place. Bigger
+  files are added at the end of the disc copy, and the disc's own index is
+  pointed at them.
+* Text changes, new alphabets and character recolours have been played in
+  PCSX2 (the PS2 emulator). Some other kinds have only been checked on the
+  disc copies, without starting the game. The table below says which.
+* Models, animations, sound and script logic cannot be changed yet.
 
 **Always give the kit your original images and let it write copies.** `patch`
 and the importers never open an original for writing. On macOS a copy is an
@@ -28,6 +42,14 @@ the prototype, and Disc 2 of any pair, have not been booted.
 
 ## The loop
 
+This is the general way to change any one file. The steps are the same in
+the app: the **repack-info**, **repack-extract** and **patch** cards.
+
+1. Look up the file: where it is on the disc and how much room it has.
+2. Take it out and change it.
+3. Ask the kit for a plan (`--dry-run` writes nothing), then let it write
+   patched copies of both discs.
+
 ```sh
 # look: where is the file, how much room does it have
 python cli.py repack-info --iso D1.iso --path '\mnu\us\menutext.txd'
@@ -40,19 +62,28 @@ python cli.py patch --iso D1.iso --iso D2.iso --out modded/ --tree mymod --dry-r
 python cli.py patch --iso D1.iso --iso D2.iso --out modded/ --tree mymod --grow
 ```
 
+In the commands above, `repack-info` shows where `menutext.txd` sits and
+how much room it has; `repack-extract` copies it out into `mymod/`; the
+first `patch` prints the plan and the second writes the copies into
+`modded/`, with `--grow` allowing a file to get bigger.
+
 For text, pictures and fonts you do not handle files yourself: the export
 commands write an editable tree, and the import commands check it and call
 the same patcher.
 
 ## Rules the writers keep
 
-* **Chain 0 is on both discs.** A file in `X3.00`'s chain exists on Disc 1 and
-  Disc 2, and the two copies of the index must stay identical. Give both
+These rules are why a modded disc stays bootable. You do not need to do
+anything about them; the kit keeps them for you.
+
+* **Chain 0 is on both discs.** A file in `X3.00`'s chain (one of the three
+  groups of files on the discs) exists on Disc 1 and Disc 2, and the two copies of the index must stay identical. Give both
   images; a pair patched one disc at a time is refused later.
 * **Same build only.** A USA image with a Japanese or prototype image is
   refused, and so is an executable the kit does not know.
 * **In place when it fits, appended when it does not.** A changed file that
-  fits its sector allocation is written where it was. With `--grow` a larger
+  fits its sector allocation (the room the disc gave it, in 2,048-byte
+  sectors) is written where it was. With `--grow` a larger
   one is appended at the end of the image and its index entry is moved; the
   plan shows the sector budget first.
 * **Read back.** Every written file is read again through the patched index
@@ -78,6 +109,9 @@ the same patcher.
 * **Sound.** No ADX or DTPK writer.
 
 ## Seeing it in the game
+
+A few things to know when you test your mod.
+
 
 Boot the patched copy in PCSX2 and load a **memory-card save** or start a new
 game. A savestate made on the original image restores the old video memory,

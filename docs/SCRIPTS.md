@@ -1,13 +1,42 @@
 # Translating Episode III into another script: Arabic, Hindi, Japanese on the USA disc, and others
 
+This page shows you how to put a language with its own alphabet into the
+game: Arabic, Hindi, Georgian, Japanese on the USA disc, and others. It uses
+the command line. If you would rather click, the translation editor does the
+same work for you; start with [TRANSLATING-GUIDE.md](TRANSLATING-GUIDE.md)
+and [LANGKIT.md](LANGKIT.md#new-alphabets).
+
+## In short
+
+* The game only knows the letters already in its font. It cannot join
+  Arabic letters, write right to left (as Arabic and Hebrew are written), or
+  stack Hindi marks by itself.
+* So the kit does that work when it builds the disc. It draws each letter
+  shape you need from an ordinary computer font (TrueType or OpenType) into
+  free slots of the game's font, and writes your text as the codes of those
+  slots, already in the order the screen needs.
+* You write your translation normally, the way you type it. The kit handles
+  the joining, the order and the line wrapping.
+* There are five steps: export the text, collect the letters (`lang scan`),
+  encode the text (`lang encode`), write the discs (`lang import`), and
+  check a picture of a line without the game (`lang preview`).
+* Built with these commands, Arabic and Japanese on the USA disc have been
+  played in PCSX2 (the PS2 emulator). The `--extend` path (used here for
+  Hindi), subtitles in a new script and the Japanese build as a target have
+  not been played yet. Discs built by the translation editor have been seen
+  in game in more alphabets; [LANGKIT.md](LANGKIT.md#new-alphabets) shows
+  them.
+
 > **Partly tested in game (2026-11-20).** Two USA Disc 1 copies built with
 > `lang import` booted in PCSX2 2.9.175: Arabic (68 new glyphs, joined and
 > right-to-left, in scene dialogue, the synopsis screen and the field menu) and
 > Japanese on the USA disc with `--unlock jp` (donor kana, the USA font's own
 > kanji, and retail Latin-1 such as `®` still drawn right after re-coding).
-> Captures and caveats: [UPDATES.md](UPDATES.md). The images directly below
-> are still kit previews. Not booted: `--extend` (Hindi), `--reclaim-latin`,
+> Captures and caveats: [UPDATES.md](UPDATES.md). The preview images on this
+> page are still kit previews. Not booted: `--extend` (Hindi), `--reclaim-latin`,
 > subtitles in a new script, the Japanese build.
+
+## How it works
 
 The game draws text one cell at a time, left to right, from a bitmap font
 (`mnu\us\font0.bin` / `font1.bin`, see [FONT.md](FONT.md)). The font has no
@@ -35,6 +64,10 @@ Sans Devanagari, or on a Mac `GeezaPro.ttc`, `Kohinoor.ttc`,
 `SFGeorgian.ttf`.
 
 ## 1. Export the text
+
+First you get the game's text out as files you can edit. The first command
+writes the English text of both discs into `tr/en`; the second makes a copy
+called `tr/ar` for your translation.
 
 ```sh
 python cli.py text-export --iso D1.iso --iso D2.iso --out tr/en
@@ -91,6 +124,11 @@ check the preview.
 
 ## 2. Build the glyphs: `lang scan`
 
+Next the kit reads your translation, finds every letter shape the game does
+not have yet, draws each one from your computer font into a free slot, and
+saves the result as a "pack". This example uses the Arabic font that comes
+with macOS:
+
 ```sh
 python langpack.py lang scan --iso D1.iso --text tr/ar \
     --font /System/Library/Fonts/GeezaPro.ttc --script Arab --language ar --rtl --out tr/pack
@@ -111,7 +149,8 @@ cannot already draw it, meaning the display codec refuses it. Examples:
 A paragraph that has no target character is copied byte for byte. That is why
 `encode` on an untranslated tree changes nothing.
 
-**Shaping.** Each target run is shaped with HarfBuzz:
+**Shaping.** Each target run is shaped with HarfBuzz (the text-shaping
+library browsers use to pick joined letter forms and place marks):
 - a single glyph becomes one cell;
 - a cluster (base plus marks, or a conjunct) up to 18 px wide becomes one cell;
 - a wider cluster is cut into 17 px strips that abut exactly.
@@ -133,7 +172,9 @@ The same glyphs are drawn into both fonts. `scan` writes a *pack*:
 
 `cli.py patch` and the `lang` commands become part of `cli.py` once the
 integrator lists `patch` and `langpack` in its module lists. Until then, run
-`python langpack.py lang ...` directly.
+`python langpack.py lang ...` directly. (`cli.py` now lists both, so
+`python cli.py lang ...` and the `lang` cards in the app's
+**Text & translation** section run the same commands.)
 
 Free room measured on the discs (`glyphs-slots`):
 
@@ -241,6 +282,10 @@ retail USA tree that includes `ee⟦82⟧P00_00x` labels in `cf\us\8345.sb`.
 
 ## 3. Encode: `lang encode`
 
+Now the kit turns your text into the codes of those slots, wraps long lines
+to a width you choose, and puts right-to-left lines in screen order. This
+example wraps at 300 pixels and lines Arabic up on the right:
+
 ```sh
 python langpack.py lang encode --text tr/ar --pack tr/pack --out tr/ar-enc --width 300 --align right
 ```
@@ -308,6 +353,9 @@ hand-wrapped box of about 440 px for menu help; start lower for dialogue.
 
 ## 4. Write the discs: `lang import` (or text-import + patch)
 
+This writes your encoded text and the new fonts into patched copies of both
+discs in `OUT/`. Your original disc images are only read.
+
 ```sh
 python langpack.py lang import --iso D1.iso --iso D2.iso --text tr/ar-enc --pack tr/pack --out OUT/ --grow
 ```
@@ -339,6 +387,10 @@ draws.
 
 ## 5. Check without the game: `lang preview`
 
+Before you start the emulator, you can draw a line as a picture, the way the
+game would draw it. The first command draws a line straight from the pack;
+the second reads a line back from the patched disc copy.
+
 ```sh
 # a line from the pack (encode + draw)
 python langpack.py lang preview --pack tr/pack --text "[جونيور]إلى أين يذهب؟ انتظر..." --width 300 --align right --out line.png
@@ -358,6 +410,9 @@ It also prints the encoded text and each line's width. The faint vertical line
 marks `--width`.
 
 ## 6. Boot it
+
+Start the patched copy in PCSX2 and look at a few lines. This is what has
+been tried so far.
 
 Three builds made with these commands were booted in PCSX2 on 2026-11-20
 (Disc 1 of each; the table, commands and captures are the seventh pass in
@@ -384,6 +439,9 @@ A first boot of a new language should check a short line in an early scene,
 such as `cf\us\1010.sb` #0001 ("Board the E.S.?"), before anything long.
 
 ## Exit tests (2026-11-20)
+
+For the technically curious: the checks run before this pipeline was
+released.
 
 The script and log are in the round-2 scratch folder (`langpack/exit_tests.py`,
 `exit_tests.log`). **16 of 16 passed.** All disc writes went to APFS clones,

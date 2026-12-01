@@ -114,42 +114,157 @@ def out_paths(isos: List[str], out) -> List[Path]:
     return outs
 
 
+_LOCK_MAX_AGE = 6 * 3600        # no build runs this long; an older lock is stale
+
+
+def _pid_alive(pid: int) -> Optional[bool]:
+    """True/False when the OS can say whether ``pid`` is running, None when
+    it cannot. POSIX asks with signal 0. On Windows ``os.kill(pid, 0)`` would
+    send a console event, so the process is opened and its exit code read."""
+    if pid <= 0:
+        return None
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            return None
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        k32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        h = k32.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            err = ctypes.get_last_error()
+            if err == 87:                                # ERROR_INVALID_PARAMETER: no such process
+                return False
+            return True if err == 5 else None            # ERROR_ACCESS_DENIED: it exists
+        try:
+            code = wintypes.DWORD()
+            if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+                return None
+            return code.value == 259                     # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    except Exception:                                    # noqa: BLE001
+        return None
+
+
 def _take_lock(out: Path) -> Path:
     """Create ``OUT.lock`` holding our pid; refuse while another live build
-    holds it (a lock left by a dead process is taken over)."""
+    holds it. A lock is taken over when its process is gone, or when the OS
+    cannot say and the lock is older than any build takes."""
     lock = out.with_name(out.name + ".lock")
     for _ in range(2):
         try:
             fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
         except FileExistsError:
             try:
-                pid = int(lock.read_text().strip() or "0")
+                said = lock.read_text().strip()
+            except OSError:
+                said = ""
+            try:
+                pid = int(said or "0")
+            except ValueError:
+                pid = 0                                  # junk: judged by its age alone
+            try:
                 age = time.time() - lock.stat().st_mtime
-            except (OSError, ValueError):
-                pid, age = 0, 0.0
-            alive = age < 60 if pid <= 0 else True
-            # signal 0 only asks "is it alive" on POSIX; on Windows os.kill(pid, 0)
-            # sends a console event to that process, so the lock is trusted there
-            if pid > 0 and os.name != "nt":
-                try:
-                    os.kill(pid, 0)
-                except ProcessLookupError:
-                    alive = False
-                except PermissionError:
-                    pass
+            except OSError:
+                age = 0.0
+            if pid <= 0:
+                alive = age < 60                         # still being written, or junk
+            else:
+                state = _pid_alive(pid)
+                alive = (age < _LOCK_MAX_AGE) if state is None else state
             if alive:
                 raise BuildError(f"another build{f' (pid {pid})' if pid > 0 else ''} is writing "
                                  f"{out.name}; wait for it to finish (or delete {lock.name} "
                                  f"if no build is running)")
+            # Taken over by renaming it away, so that only one of two builders that both
+            # found it stale gets it; and if what was renamed is not the lock that was read
+            # (the other builder's fresh one, made in between), it is put back.
+            mine = lock.with_name(lock.name + f".stale-{os.getpid()}")
             try:
-                lock.unlink()
+                os.rename(str(lock), str(mine))
             except FileNotFoundError:
+                continue
+            try:
+                same = mine.read_text().strip() == said
+            except OSError:
+                same = True
+            if not same:
+                try:
+                    os.rename(str(mine), str(lock))
+                except OSError:
+                    pass
+                raise BuildError(f"another build is writing {out.name}; wait for it to finish")
+            try:
+                mine.unlink()
+            except OSError:
                 pass
             continue
         with os.fdopen(fd, "w") as fh:
             fh.write(str(os.getpid()))
         return lock
     raise BuildError(f"could not take {lock.name}")
+
+
+def selftest_lock() -> int:
+    """OUT.lock: a running owner refuses the build; an owner that has ended, or a
+    lock older than any build when the OS cannot say, is taken over."""
+    import subprocess
+    ok = True
+
+    def check(cond, what):
+        nonlocal ok
+        print(("ok   " if cond else "FAIL ") + what, flush=True)
+        ok = ok and bool(cond)
+
+    def take(out):
+        try:
+            return _take_lock(out)
+        except BuildError:
+            return None
+
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "Translated (FR)"
+        lk = Path(td) / "Translated (FR).lock"
+        lk.write_text(str(os.getpid()))
+        check(take(out) is None, "a lock held by a running build refuses another")
+        # frozen, sys.executable is xeno-cli: its usage error must not reach the self-test output
+        dead = subprocess.Popen([sys.executable, "--help"] if getattr(sys, "frozen", False)
+                                else [sys.executable, "-c", "pass"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        dead.wait()
+        lk.write_text(str(dead.pid))
+        got = take(out)
+        check(got is not None and got.read_text() == str(os.getpid()),
+              "a lock left by a process that has ended is taken over")
+        check(_pid_alive(os.getpid()) is True and _pid_alive(dead.pid) in (False, None),
+              "the lock check can tell a running process from an ended one")
+        real = globals()["_pid_alive"]
+        globals()["_pid_alive"] = lambda pid: None       # the OS cannot say (Windows, no access to the process)
+        try:
+            lk.write_text("4242")
+            fresh = take(out)
+            old = time.time() - _LOCK_MAX_AGE - 60
+            os.utime(lk, (old, old))
+            stale = take(out)
+        finally:
+            globals()["_pid_alive"] = real
+        check(fresh is None and stale is not None and stale.read_text() == str(os.getpid()),
+              "when the OS cannot say whether the owner runs: a fresh lock is respected, one older than any "
+              "build is taken over")
+    print("selftest", "passed" if ok else "FAILED")
+    return 0 if ok else 1
 
 
 def raw_objects(isos: List[str]) -> Dict[str, bytes]:
@@ -326,6 +441,20 @@ def build(project_path: str, retail_iso: str, out, log: Callable[[str], None] = 
                                  "images are never written)")
         if o.exists() and not overwrite:
             raise BuildError(f"{o} already exists; pass --overwrite to replace it")
+        if o.exists():
+            # "replace" is for an earlier build. An untouched original (a second copy of the
+            # discs, the other region's) is never replaced: the whole image is read only when
+            # its executables, tables of contents and size are a retail disc's (image_check)
+            try:
+                ic = txproject.image_check(str(o))
+            except OSError as e:        # it cannot be read: not known to be safe to replace
+                raise BuildError(f"{o} could not be read to make sure it is not an untouched original "
+                                 f"({e}); give another output folder") from None
+            except Exception:           # not a disc image the kit reads: replaced as asked
+                ic = None
+            if ic and ic.get("state") == "retail":
+                raise BuildError(f"{o} is an untouched original ({ic.get('name') or 'a retail disc'}); "
+                                 f"a build never replaces one. Give another output folder.")
     if len(isos) == 2 and Path(out).expanduser().suffix.lower() == ".iso":
         raise BuildError(f"this project covers two discs ({', '.join(Path(p).name for p in isos)}): the "
                          f"output is a folder, not one .iso; both patched images are written into it")
@@ -343,6 +472,21 @@ def build(project_path: str, retail_iso: str, out, log: Callable[[str], None] = 
     if not want_rid:
         log("note: the project has no retail id; building against these images anyway")
     log(txdiscs.describe(str(retail)))
+    for p in isos:    # the retail id does not see an in-place mod (textures): the whole image does
+        try:
+            ic = txproject.cached_image_check(p)
+            if ic is None:
+                own, size = txdiscs.own_id(p), os.path.getsize(p)
+                rec = txproject.RETAIL_IMAGES.get(own)
+                if rec and rec[0] == size:      # otherwise image_check answers at once, reading nothing
+                    log(f"checking that {Path(p).name} is the untouched retail disc: reading the whole image "
+                        f"once ({size / (1 << 30):.1f} GB; the answer is kept for later builds)")
+                ic = txproject.image_check(p, own)
+        except Exception:                                       # noqa: BLE001 - informational: never stops a build
+            ic = {"state": "unknown"}
+        if ic["state"] == "modified":
+            log(f"note: {Path(p).name} is {ic['message']}. The text is built as on the retail disc, "
+                f"and the output keeps those other changes too")
     edits, drafts = load_edits(project)
     if not edits:
         raise BuildError("the project has no translations yet; nothing to build")
@@ -627,6 +771,14 @@ def selftest(iso: str, scratch: Optional[str] = None, script_case: bool = True, 
             check(all(eq), f"unedited project ({len(same)} rows, every family): the {len(isos)} cop"
                            f"{'ies are' if len(isos) > 1 else 'y is'} byte-identical to the retail image(s), "
                            f"whole-image sha1 ({time.time() - t:.0f} s)")
+            # those copies are untouched originals in all but name: "replace" refuses them
+            try:
+                build(project("same.json", same, "en"), iso, outdir("same"), log=logs.append,
+                      identity_ok=True, overwrite=True)
+                check(False, "an untouched original given as the output is refused")
+            except BuildError as e:
+                check("untouched original" in str(e) and all(_sha1_file(a) == _sha1_file(b) for a, b in zip(isos, res["out"])),
+                      f"'replace' never replaces an untouched original (the byte-identical copies stay): {str(e)[-70:]}")
         else:
             check(not res["changed"], f"unedited project ({len(same)} rows): no object changes")
         for o in res["out"]:
@@ -921,12 +1073,14 @@ def selftest_all(iso: str, scratch: Optional[str] = None, jp: Optional[str] = No
     import txbackup
     import txcatalog
     import txdiscs
+    import txeditor_page
     import txfam_core
     import txserver
     import txsource
     import txcache
     steps = [
         ("backups (txbackup)", txbackup.selftest),
+        ("the build's output lock (txbuild)", selftest_lock),
         ("the cache: where, how much, what it deletes (txcache)", txcache.self_test),
         ("script strings by what the code does with them; keywords (txfam_core)", txfam_core.selftest_roles),
         ("disc set (txdiscs)", lambda: txdiscs.selftest(iso)),
@@ -936,6 +1090,7 @@ def selftest_all(iso: str, scratch: Optional[str] = None, jp: Optional[str] = No
         ("catalog from the discs (txcatalog)", lambda: txcatalog.selftest(iso)),
         ("languages, coverage, a new-letter preview (txtarget)", lambda: txtarget.selftest(iso)),
         ("every server route on a socket, real catalog (txserver)", lambda: txserver.selftest(iso)),
+        ("the page's script and rules (txeditor_page)", txeditor_page.selftest),
         ("builds on clones: unedited, builtin, refusals, new letters (txbuild)", lambda: selftest(iso, scratch)),
     ]
     if jp:
@@ -954,6 +1109,7 @@ def self_test() -> int:
     import txbackup
     import txcatalog
     import txdiscs
+    import txeditor_page
     import txfam_core
     import txserver
     import txsource
@@ -962,6 +1118,7 @@ def self_test() -> int:
         ("translation editor: the cache (txcache)", txcache.self_test),
         ("translation editor: script strings by code use, keywords (txfam_core)", txfam_core.selftest_roles),
         ("translation editor: backups (txbackup)", txbackup.selftest),
+        ("translation editor: the build's output lock (txbuild)", selftest_lock),
         ("translation editor: disc-set rules (txdiscs)", lambda: txdiscs.selftest(None)),
         ("translation editor: project files (txproject)", lambda: txproject.selftest(None)),
         ("translation editor: catalog shape (txcatalog)", lambda: txcatalog.selftest(None)),
@@ -969,6 +1126,7 @@ def self_test() -> int:
         ("translation editor: languages and coverage (txtarget)", lambda: txtarget.selftest(None)),
         ("translation editor: every server route on a socket, sample catalog (txserver)",
          lambda: txserver.selftest(None)),
+        ("translation editor: the page's script and rules (txeditor_page)", txeditor_page.selftest),
     ]
     d1, j1 = os.environ.get("XS3_D1"), os.environ.get("XS3_JP1")
     for label, iso in (("USA", d1), ("Japan", j1)):

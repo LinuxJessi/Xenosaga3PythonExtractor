@@ -92,6 +92,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple, Union
@@ -136,14 +137,46 @@ def _sectors(n: int) -> int:
 
 # ------------------------------------------------------------------ copying
 
-def clone_file(src: Path, dst: Path) -> str:
+SPARE = 1 << 30                       # free space kept on top of a full copy
+
+
+def _free_bytes(folder: Path) -> int:
+    return shutil.disk_usage(str(folder)).free
+
+
+def clone_file(src: Path, dst: Path, reserve: int = 0, _force_copy: bool = False) -> str:
     """Copy ``src`` to ``dst`` as cheaply as the filesystem allows. Returns the method:
     "clonefile" (APFS, macOS; no data copied), "reflink" (Linux cp --reflink), or
-    "copy" (a stream copy that leaves all-zero 1 MB runs as holes)."""
+    "copy" (a stream copy that leaves all-zero 1 MB runs as holes).
+
+    A full copy is refused before it starts when the drive lacks the room for it:
+    the image, ``reserve`` bytes (the images still to be copied after this one) and
+    a spare of up to 1 GiB. A clone needs no room and is never refused.
+
+    The copy is made under another name and takes ``dst``'s place only when it is whole:
+    a file already at ``dst`` (a finished image kept from a run that could not publish
+    it) is still there when the copy is refused or fails."""
     src, dst = Path(src), Path(dst)
+    tmp = dst.with_name(dst.name + ".new")
+    try:
+        how = _clone_to(src, tmp, reserve, _force_copy)
+        os.replace(str(tmp), str(dst))
+        return how
+    except BaseException:
+        try:
+            if tmp.exists() or tmp.is_symlink():
+                tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _clone_to(src: Path, dst: Path, reserve: int, _force_copy: bool) -> str:
     if dst.exists() or dst.is_symlink():
         dst.unlink()
-    if sys.platform == "darwin":
+    if _force_copy:
+        pass                            # (the self-test: the full-copy path on every system)
+    elif sys.platform == "darwin":
         try:
             libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
             fn = libc.clonefile
@@ -163,6 +196,18 @@ def clone_file(src: Path, dst: Path) -> str:
     chunk = 1 << 20
     zero = bytes(chunk)
     size = src.stat().st_size
+    need = size + int(reserve) + min(SPARE, size)
+    try:
+        free = _free_bytes(dst.parent)
+    except OSError:
+        free = None                     # (a drive that cannot say: the copy itself will tell)
+    if free is not None and free < need:
+        many = "images" if reserve else "image"
+        raise PatchError(
+            f"not enough free space for a full copy in {dst.parent}: {free / 2**30:.1f} GiB free, "
+            f"{need / 2**30:.1f} GiB needed (the {many} plus a spare). Free some space, or put the "
+            f"output on the same drive as the original images when that drive can clone files "
+            f"(APFS on a Mac; Btrfs or XFS on Linux), where a copy costs almost nothing.")
     with open(src, "rb") as s, open(dst, "wb") as d:
         while True:
             b = s.read(chunk)
@@ -561,6 +606,18 @@ def _out_paths(src_isos: List[Path], out_isos, overwrite: bool = False) -> List[
     return outs
 
 
+def _replace_output(tmp: Path, dst: Path) -> None:
+    """os.replace, tried once more after a moment when Windows refuses it (a virus
+    scanner that has just opened the new file lets go quickly; an emulator does not)."""
+    try:
+        os.replace(tmp, dst)
+    except PermissionError:
+        if os.name != "nt":
+            raise
+        time.sleep(1.0)
+        os.replace(tmp, dst)
+
+
 def patch_copy(src_isos, out_isos, changes: Dict[Key, bytes], grow: bool = False, *,
                ceiling=None, verbose: bool = True, spot: int = 24, dry_run: bool = False,
                overwrite: bool = False,
@@ -602,10 +659,11 @@ def patch_copy(src_isos, out_isos, changes: Dict[Key, bytes], grow: bool = False
             d.parent.mkdir(parents=True, exist_ok=True)
         if all(t.action == "unchanged" for t in plan.targets) and verbose:
             print("note: every file already has these bytes; the outputs are plain copies")
-        for s, d in zip(srcs_p, dsts):
+        for i, (s, d) in enumerate(zip(srcs_p, dsts)):
             tmp = d.with_name(d.name + ".partial")
             tmps.append(tmp)
-            how = clone_file(s, tmp)
+            # (a full copy of this image must leave room for the images after it)
+            how = clone_file(s, tmp, reserve=sum(q.stat().st_size for q in srcs_p[i + 1:]))
             if verbose:
                 print(f"{how}: {s} -> {tmp}")
         if _fail_after_copy is not None:
@@ -625,8 +683,22 @@ def patch_copy(src_isos, out_isos, changes: Dict[Key, bytes], grow: bool = False
         for o in outs:
             o.close()
         outs = []
-        for tmp, d in zip(tmps, dsts):
-            os.replace(tmp, d)
+        for i, (tmp, d) in enumerate(zip(tmps, dsts)):
+            try:
+                _replace_output(tmp, d)
+            except PermissionError as e:
+                # (Windows: the output is open in another program.) The images are finished
+                # and verified: the ones not moved yet stay as .partial, never thrown away here
+                kept = [t for t in tmps[i:] if t.exists()]
+                tmps = []
+                raise PatchError(
+                    f"the patched {'images are' if len(dsts) > 1 else 'image is'} finished and verified, but "
+                    f"{d.name} could not be replaced: another program has it open (an emulator such as "
+                    f"PCSX2?). Close that program and run this again, or use the finished "
+                    f"image{'s' if len(kept) != 1 else ''} as {'they are' if len(kept) != 1 else 'it is'}: "
+                    f"kept as {', '.join(str(t) for t in kept)} (rename to end in .iso)"
+                    + (f"; {', '.join(x.name for x in dsts[:i])} was already replaced" if i else "")
+                    + f" ({e.strerror or e})") from None
         if verbose:
             n = sum(1 for t in plan.targets if t.action != "unchanged")
             print(f"patched {n} file write(s) into {', '.join(str(d) for d in dsts)} (verified)")
@@ -864,11 +936,60 @@ def self_test() -> int:
         raises(lambda: patch_copy([p1], out4, {"X3.01": b"z"}, **q), PatchError,
                "a whole X3.nn container is refused", "container")
 
+        # a drive without the room for a full copy: refused before anything is copied
+        # (a clone needs no room, so the check sits on the full-copy path only)
+        real_free = globals()["_free_bytes"]
+        try:
+            globals()["_free_bytes"] = lambda folder: 1000
+            tight = Path(td) / "tight.iso"
+            raises(lambda: clone_file(p1, tight, _force_copy=True), PatchError,
+                   "a full copy is refused before it starts when the drive lacks the room", "not enough free space")
+            check(not tight.exists(), "the refused copy left nothing behind")
+            tight.write_bytes(b"kept from an earlier run")
+            raises(lambda: clone_file(p1, tight, _force_copy=True), PatchError,
+                   "a refused copy is refused again over a file already there", "not enough free space")
+            check(tight.read_bytes() == b"kept from an earlier run" and not any(td.glob("*.new")),
+                  "and that file is still there, with no temporary file left")
+            tight.unlink()
+            globals()["_free_bytes"] = lambda folder: p1.stat().st_size * 2 + 10
+            raises(lambda: clone_file(p1, tight, reserve=p2.stat().st_size, _force_copy=True), PatchError,
+                   "the first image of two is refused when only one would fit", "images plus a spare")
+        finally:
+            globals()["_free_bytes"] = real_free
+        check(clone_file(p1, tight, _force_copy=True) == "copy" and _sha(tight) == h1,
+              "with room, the full copy is made and equals the source")
+        tight.unlink()
+
         def boom(tmps):
             raise RuntimeError("injected")
         raises(lambda: patch_copy([p1, p2], out4, {"mnu\\us\\font0.bin": b"q"}, _fail_after_copy=boom, **q),
                RuntimeError, "an error after copying propagates")
         check(not any(out4.glob("*")), "refusals and the failed run left no output or .partial behind")
+        # the output is held open by another program (Windows, an emulator): the verified
+        # copies are kept as .partial and the message says what to do
+        real_replace = globals()["_replace_output"]
+        calls = []
+
+        def held(tmp, dst):
+            calls.append(Path(dst).name)
+            if len(calls) == 2:
+                raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+            real_replace(tmp, dst)
+        globals()["_replace_output"] = held
+        out5 = td / "out5"
+        try:
+            raises(lambda: patch_copy([p1, p2], out5, {"mnu\\us\\font0.bin": b"q"}, **q), PatchError,
+                   "an output another program holds open: the message says what to do", "finished and verified")
+        finally:
+            globals()["_replace_output"] = real_replace
+        left = sorted(x.name for x in out5.glob("*"))
+        with Disc(out5 / (p2.name + ".partial")) as d2:
+            kept_ok = d2.read("mnu\\us\\font0.bin") == b"q"
+        check(left == [p1.name, p2.name + ".partial"] and kept_ok,
+              f"the image that could not be moved is kept as .partial, finished and readable ({left})")
+        patch_copy([p1, p2], out5, {"mnu\\us\\font0.bin": b"q"}, **q)
+        check(sorted(x.name for x in out5.glob("*")) == [p1.name, p2.name],
+              "the next run replaces the kept .partial and both outputs")
         (td / "mixed").mkdir()
         m1, m2 = _syn_pair(td / "mixed", elf2=b"\x7fELF-other")
         raises(lambda: patch_copy([m1, m2], out4, {"mnu\\us\\font0.bin": b"q"}, **q), PatchError,

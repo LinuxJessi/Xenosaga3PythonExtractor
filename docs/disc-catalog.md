@@ -1,5 +1,17 @@
 # Xenosaga III — disc catalog
 
+**Who this page is for.** This page is a dictionary of the files on the
+Xenosaga III discs: what each kind of file is, what it holds, and how the
+kit handles it. It is useful when you find a file and wonder what it is. To
+get the files out, see [BROWSING.md](BROWSING.md).
+
+**What's here:**
+
+* the folders the older pipeline writes and what each is for;
+* a catalog of every file type on the discs;
+* what `browse` converts each type into, and what stays raw;
+* how to reproduce the catalog, and where the numbers came from.
+
 What's actually on both Xenosaga III (USA) discs, what each file type is,
 where it comes from, and how the extractor handles it. Written from a real
 end-to-end unpack of Jessi's physical copies; numbers and counts are exact.

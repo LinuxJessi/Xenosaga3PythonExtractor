@@ -1,9 +1,132 @@
 # Motion: `.xap` body clips and `.fap` face clips
 
-What the kit knows about Episode III's motion, how each fact was established,
-how the exporter turns it into glTF animations, and what is still open. Code:
-`xap.py` (decoder, engine pose, glTF tracks), the animation helpers in
-`gltf.py`, and the `model` / `models` / browse hooks in `models_sweep.py`.
+This page is about the game's animations: how characters walk, run, attack
+and pose. It tells you how to see them in Blender, what you get, what is not
+there yet, and then, further down, exactly how the kit decodes them.
+
+![KOS-MOS and Shion, each playing field clip 1](images/front/motion-kosmos-shion-walk.gif)
+
+## In short
+
+* The game keeps its animations ("clips") in separate motion files. There
+  are 5,039 clips on a disc, and the kit decodes every one.
+* When the kit writes a character or weapon as a `.glb` (a 3D model file
+  that Blender and most 3D apps open), it adds the clips whose file has the
+  same name as the model. Each clip becomes one animation (an "action" in
+  Blender) at 30 frames per second.
+* The clips have numbers, not names. The game's own names for them are not
+  on the disc, so nothing is called "walk" or "idle". Words like "walk-like"
+  on this page describe what a clip looks like.
+* Hair and coats hang stiff: the game moves them with a physics simulation
+  while it runs, and the kit does not copy that.
+* **Nothing on this page has been compared with the running game.** The
+  poses come from the game program's own formulas and look right in
+  Blender. Whether the game shows the same thing frame for frame, and at
+  what speed, has not been checked.
+
+![KOS-MOS, battle clip 21: a leap, a crouching slash, a lunge and the recovery](images/front/motion-kosmos-battle-attack.gif)
+
+## Step by step
+
+1. Write a character with its animations. In the app, use the **model**
+   card in the **Models** section (or **blend**, see
+   [BLENDER.md](BLENDER.md)). On the command line, this writes KOS-MOS with
+   all her same-named clips:
+
+   ```sh
+   python cli.py model --iso "Disc 1.iso" --path 'mdl\chr\pc\C3kosmos00.chr' --out kosmos.glb
+   ```
+
+2. Open Blender and import it, as described in [In Blender](#in-blender)
+   below.
+3. Pick a clip in the Action Editor and press play.
+
+To choose only some clips, give `--motion` with a motion file and the clip
+numbers after `#`. This adds field clips 1 and 2 and battle clips 0 and 21:
+
+```sh
+python cli.py model --iso "Disc 1.iso" --path 'mdl\chr\pc\C3kosmos00.chr' --out kosmos.glb \
+       --motion 'pac\cf\C3kosmos00.sme#1,2' --motion 'pac\bat\C3kosmos00.sme#0,21'
+```
+
+## In Blender
+
+Set the scene to 30 fps (Output Properties ▸ Frame Rate), then File ▸ Import
+▸ glTF 2.0. Each clip is an action on the armature: in the Dope Sheet, switch
+to the Action Editor and pick one (`pac/cf/C3kosmos00#01`). Bones are
+`t00`..`tNN`; `t00` is the root that battle clips move.
+
+## How it works
+
+**Where clips live.** Field animations are in `pac\cf\`, battle animations
+in `pac\bat\`, and a weapon keeps its own clips inside its `.wpn` file.
+Faces have their own clip files (`.fap`).
+
+**How a model finds its clips.** Only by file name: `C3kosmos00.chr` takes
+the clips from `pac\cf\C3kosmos00.sme` and `pac\bat\C3kosmos00.sme`.
+Which clips the game really uses on which model is not traced beyond that,
+and motion files with other names are not guessed. You can add any of them
+by hand with `--motion`.
+
+**What a clip holds.** For each bone, a few curves: where it is, how it is
+turned, how big it is, over time. The kit reads the curves the same way the
+game program does and writes the result into the `.glb`.
+
+**What is new compared with Episode II.** The kit started from the Episode
+II kit's motion decoder. Episode III adds newer clip versions, two extra
+blocks of data whose purpose is not known yet ("P" and "Q"), one root record
+instead of two, and slightly different rules for when a bone's size is
+applied. The details are in [What Episode III changes](#what-episode-iii-changes).
+
+**How it was checked.** Every frame of every animation in the KOS-MOS and
+Shion files was read back from the `.glb` and compared with the decoder's
+own pose. They agree to within the precision of the file. Many walk- and
+run-like clips end exactly on their first pose, so they loop cleanly. See
+[Checked](#checked).
+
+## Good to know
+
+![KOS-MOS turning once, playing battle clip 0](images/front/kosmos-turntable.gif)
+
+### Not reproduced
+
+* **Chain simulation.** Hair and coat chains in run E are simulated after the
+  pose in the game. The exporter writes their keyed or rest values, so
+  KOS-MOS's hair hangs stiff.
+* **Visibility lists, P and Q.** These are stored in the extras and not
+  applied.
+* **`FUN_0029c9a8`**, the player taken when actor word +0xE0 is set
+  (probably a blend of two motions).
+* **The run-time factor** actor +0xB0..+0xB8 on the root's local translation
+  (1.0 unless something sets it).
+* **Real-time rate.** Curves are 30 keys per second and the glTF is 30 fps;
+  how fast the game advances a clip is unverified.
+
+### Unverified
+
+* **Anything against the running game.** No pose, speed or pairing has been
+  compared with PCSX2. A PINE capture of the actor's local matrices
+  (`pMRPack->pLocalMat`) while KOS-MOS walks would check the decoder
+  frame by frame.
+* What P and Q drive. That the Q word is a bit mask rests only on the lists
+  tiling the clips.
+* What the clips are. Captions such as "walk-like" and "attack" describe the
+  renders; the game's names for the slots are not known.
+* Which clips the game plays on which skeleton, including the 112 same-stem
+  clips whose counts differ and the motion files whose names differ from
+  every model's.
+* The type-6 raw-last-key behaviour. It is read from the disassembly, but no
+  disc file uses type 6.
+* The map motion in `"PAM "` blocks ([MODELS.md](MODELS.md)) is a separate
+  format and is not decoded.
+
+## Technical details
+
+For the technically curious: the evidence, the byte layouts and the
+reproduction commands.
+
+Code: `xap.py` (decoder, engine pose, glTF tracks), the animation helpers
+in `gltf.py`, and the `model` / `models` / browse hooks in `models_sweep.py`.
 `xap.py` is the Episode II kit's module with changes for Episode III; its
 docstring lists each one. Episode II's `docs/MOTION.md` has the parts both
 games share in full: the key walk, the cubic, the matrix order, the visibility
@@ -25,7 +148,7 @@ come from the executable's formulas and look right in Blender. Whether the
 game shows the same thing frame for frame, and at what speed, has not been
 checked. A PCSX2 side-by-side would settle it (see "Unverified").
 
-## Reproducing
+### Reproducing
 
 ```sh
 python xap.py --self-test
@@ -44,7 +167,7 @@ The front-page GIFs: `docs/gallery/render_motion.py` (Blender, EEVEE) renders
 the frames and `docs/gallery/make_gif.py` joins them. The commands are under
 "Front-page pictures" below.
 
-## Where motion lives
+### Where motion lives
 
 | where | count (Disc 1) | holds |
 |---|---:|---|
@@ -59,7 +182,7 @@ the frames and `docs/gallery/make_gif.py` joins them. The commands are under
 Every clip decodes. The two USA discs, both Japan discs and the May 2006
 prototype give identical counts (all five swept).
 
-## What Episode III changes
+### What Episode III changes
 
 Read from SLUS_213.89 (**code**), then checked by walking every clip on the
 discs (**number**).
@@ -141,7 +264,7 @@ discs (**number**).
 
       L = S * Rx(R.x) Ry(R.y) Rz(R.z) * Rx(JO.x) Ry(JO.y) Rz(JO.z) * invPS * T
 
-## From clip to glTF
+### From clip to glTF
 
 As in Episode II (`xap.add_to_glb`): one glTF animation per selected clip on
 the `.glb` that `pxy.to_glb` wrote with the skeleton (nodes `t00`..`tNN`).
@@ -165,7 +288,7 @@ a bone.
   entry: the skipped u32 and both curves sampled per frame) and `q_2c_mask` /
   `q_2c_lists`.
 
-## Pairing a model with its motion
+### Pairing a model with its motion
 
 `model` without `--motion`, and `models` / browse kind `models`, add every
 same-stem motion. A model takes its clips from `pac\cf\<stem>.sme` (field),
@@ -187,7 +310,7 @@ translation key of run-A joints 1 and up equals the `.xhr` rest translation
 in 124,089 of 131,886 channels (0.941) when the counts match, and in 1,366 of
 2,046 (0.668) when they differ.
 
-## Checked
+### Checked
 
 * **Self-test** (`xap.py`, part of `cli.py self-test`): hand-computed curves
   for every key type, including the type-6 raw last key; the vectorised
@@ -215,7 +338,7 @@ in 124,089 of 131,886 channels (0.941) when the counts match, and in 1,366 of
   range (40 of 40, 43 of 43); the armature has one bone per skin joint (82,
   74). The renders below came from those imports.
 
-## Front-page pictures
+### Front-page pictures
 
 | file | what it shows |
 |---|---|
@@ -237,42 +360,3 @@ python docs/gallery/make_gif.py f_walk   docs/images/front/motion-kosmos-shion-w
 python docs/gallery/make_gif.py f_attack docs/images/front/motion-kosmos-battle-attack.gif --height 380 --ms 67
 python docs/gallery/make_gif.py f_turn   docs/images/front/kosmos-turntable.gif --height 440 --ms 50
 ```
-
-## Not reproduced
-
-* **Chain simulation.** Hair and coat chains in run E are simulated after the
-  pose in the game. The exporter writes their keyed or rest values, so
-  KOS-MOS's hair hangs stiff.
-* **Visibility lists, P and Q.** These are stored in the extras and not
-  applied.
-* **`FUN_0029c9a8`**, the player taken when actor word +0xE0 is set
-  (probably a blend of two motions).
-* **The run-time factor** actor +0xB0..+0xB8 on the root's local translation
-  (1.0 unless something sets it).
-* **Real-time rate.** Curves are 30 keys per second and the glTF is 30 fps;
-  how fast the game advances a clip is unverified.
-
-## Unverified
-
-* **Anything against the running game.** No pose, speed or pairing has been
-  compared with PCSX2. A PINE capture of the actor's local matrices
-  (`pMRPack->pLocalMat`) while KOS-MOS walks would check the decoder
-  frame by frame.
-* What P and Q drive. That the Q word is a bit mask rests only on the lists
-  tiling the clips.
-* What the clips are. Captions such as "walk-like" and "attack" describe the
-  renders; the game's names for the slots are not known.
-* Which clips the game plays on which skeleton, including the 112 same-stem
-  clips whose counts differ and the motion files whose names differ from
-  every model's.
-* The type-6 raw-last-key behaviour. It is read from the disassembly, but no
-  disc file uses type 6.
-* The map motion in `"PAM "` blocks ([MODELS.md](MODELS.md)) is a separate
-  format and is not decoded.
-
-## In Blender
-
-Set the scene to 30 fps (Output Properties ▸ Frame Rate), then File ▸ Import
-▸ glTF 2.0. Each clip is an action on the armature: in the Dope Sheet, switch
-to the Action Editor and pick one (`pac/cf/C3kosmos00#01`). Bones are
-`t00`..`tNN`; `t00` is the root that battle clips move.

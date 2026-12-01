@@ -1,9 +1,36 @@
 # Dialogue: every line, in the order the scripts play it
 
-Episode III keeps a scene's text inside its script (`cf\us\NNNN.sb`,
-`bat\us\*.sb`): one pool of strings per file, and a program that hands them
-to the engine. `dialogue` reads the program and writes the lines it shows, in
-the order its code shows them:
+This page shows you how to read (and listen to) the whole script of
+Xenosaga III: every line the game shows, scene by scene, in the order it
+plays, with who says it and the voice clip that goes with it.
+
+## In short
+
+* The kit writes one text file per scene, laid out like a play script:
+  speaker, line, choices and branches.
+* With `--voice` it also writes each voiced line as its own WAV file. The
+  game keeps one sound file per voiced line, so nothing needs cutting.
+* Cutscene subtitles are shown in place, where the script starts the movie.
+* It shows only what reaches the screen. The developers' debug messages,
+  which fill most of the scripts' text, are left out.
+* It is for reading and listening. To translate, use `text-export` or the
+  translation editor ([TRANSLATING.md](TRANSLATING.md)); each line here
+  carries the number that finds it there.
+* It works on the USA discs, the Japanese discs and the May 2006 prototype.
+
+## Step by step
+
+1. In the app, open the **dialogue** card in the **Text & translation**
+   section, pick both disc images and an output folder, and press
+   **Run dialogue**. Tick the voice option if you want the WAV files.
+2. Open `scripts/cf/` in the output folder and pick a scene. `8000.txt`
+   is the opening.
+
+On the command line, these do the same. The first line writes every scene's
+text (about 15 seconds). The second adds one WAV per voiced line. The third
+writes only scene `8000`. The last two are for the technically curious: the
+fourth prints one script's program, the fifth lists every engine function
+the scripts call.
 
 ```sh
 python cli.py dialogue --iso "Disc 1.iso" --iso "Disc 2.iso" --out lines/            # text, ~15 s
@@ -12,6 +39,13 @@ python cli.py dialogue --iso "Disc 1.iso" --out lines/ --only 8000              
 python cli.py sb --iso "Disc 1.iso" --path "cf\us\8000.sb"                    # the program itself
 python cli.py natives --iso "Disc 1.iso" --iso "Disc 2.iso" --out natives/    # what the scripts call
 ```
+
+### Why this exists beside text-export
+
+Episode III keeps a scene's text inside its script (`cf\us\NNNN.sb`,
+`bat\us\*.sb`): one pool of strings per file, and a program that hands them
+to the engine. `dialogue` reads the program and writes the lines it shows, in
+the order its code shows them.
 
 `text-export` stays the tool for *editing*: it writes each pool whole, in pool
 order, the developers' debug prints among the lines. `dialogue` is the tool
@@ -64,6 +98,8 @@ field scripts):
     CHOICE: Yes | No  [#0002]
 ```
 
+### Reading a transcript
+
 `== name ==` is a routine: one of the script's named entry points (the names
 are in the file). `main` comes first, the others in code order. Branches are
 kept, not flattened: `if` / `else` / `loop` / `case N` as the compiler laid
@@ -82,7 +118,53 @@ A script that starts a movie shows the movie's subtitles in place (`cf/7005`):
 
 The times are the subtitle file's own stamps, copied as written.
 
+### The raw text, for comparison
+
+`browse`'s `text` kind writes a script's strings as they are stored, not in
+play order. From `cf/us/2940.sb`, a Miltia field scene (`<lN>` is the
+portrait or line slot, `<wNN>` a wait in frames):
+
+```
+[Barth]<l2>Realians of the same model as me\nare displaying strange behaviors.<w45>
+[Barth]<l3>I can't exactly explain it, but they\nseem to take actions completely\nunrelated to their own will.<w45>
+[Corel]<l2>And?<w15> Are you showing\nsigns of that?<w45>
+[Barth]<l2>Well,<w15> I start to hear\nsomeone singing.<w45>
+[Corel]<l2>Singing?<w15> That's odd.<w15>\nI wonder what the cause is.<w45>
+[Owusu]<l3>There's this girl who's always\ngrowing flowers at that hospital\nup ahead!<w45>
+[Emil]<l2>She's weird.<w15> She spends\nall her time at a hospital!<w45>
+```
+
+The opening script (`cf/8000`) also carries the writers' Japanese scene index
+(`≪レンヌ・ル・シャトー、KOS-MOSと墓標≫`, "Rennes-le-Château, KOS-MOS and the
+grave marker"), and `mnu/us/DBC.bin` holds the encyclopedia:
+
+```
+Aizen Magus
+An elderly resident of\nthe Dabrye Mine.
+An elderly resident of the <Dabrye Mine> on Miltia. Originally\na labor
+immigrant from another star system after Miltia\nbecame a republic …
+```
+
+## What is not here
+
+What the transcripts do not give you yet:
+
+- **Timings of event lines.** Episode II's event lines carry start and end
+  frames as arguments. Episode III's `talk.EvtMsg` does not: its two leading
+  numbers and two trailing ones were not identified, so an event line has a
+  voice clip but no time.
+- **Per-line audio for movies and event scenes.** Their subtitle cues have
+  times, and their audio is one track; nothing here cuts it.
+- **Scene order.** Transcripts are per script. The order in which the game
+  runs the scripts (which scene follows which) is story data outside them.
+- **Battle natives' handlers** (`bat`, `robo`, OV02.OVL) were not read; their
+  rows are listed by what their strings are.
+
 ## Which strings are lines
+
+For the technically curious: how the kit knows which strings are dialogue.
+In short, it looks at what the script's code does with each string, so
+nothing is guessed from how a string looks.
 
 A string is a line when the code passes it to a function that draws text.
 Those functions ("natives") are registered by the engine under a class and a
@@ -151,6 +233,8 @@ while the game runs.
 
 ## What is not a line
 
+Most of a script's text is never shown. This section counts it.
+
 `deb.put` is the developers' debug print. It takes 227,240 of the 245,984
 text arguments on USA Disc 1: every `--- main ---`, every Japanese note. So
 the pool is mostly not dialogue, and the code says which part is.
@@ -181,18 +265,5 @@ without a `[Speaker]` tag looks like a note: of 88,703 strings exported as
 `string_kinds` gives, for one script, what the code does with each string:
 a show kind, `keyword`, `table`, `debug`, `resource` or `unused`. It is there
 for tools; `text-export` does not use it yet.
-
-## What is not here
-
-- **Timings of event lines.** Episode II's event lines carry start and end
-  frames as arguments. Episode III's `talk.EvtMsg` does not: its two leading
-  numbers and two trailing ones were not identified, so an event line has a
-  voice clip but no time.
-- **Per-line audio for movies and event scenes.** Their subtitle cues have
-  times, and their audio is one track; nothing here cuts it.
-- **Scene order.** Transcripts are per script. The order in which the game
-  runs the scripts (which scene follows which) is story data outside them.
-- **Battle natives' handlers** (`bat`, `robo`, OV02.OVL) were not read; their
-  rows are listed by what their strings are.
 
 Modules: `dialogue.py`, `sbvm.py`, `sbnatives.py`, `sb.py`.

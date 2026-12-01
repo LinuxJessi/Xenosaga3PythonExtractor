@@ -429,7 +429,7 @@ SELF_TESTS = (
     "iso9660", "toc_bin", "chains", "disc", "udf", "region", "patch", "repack",
     "textcodec", "sb", "sbvm", "dialogue", "txd", "njbin", "subtitle", "msgdat", "batdat",
     "textpack", "align", "langpack",
-    "txbuild",
+    "txbuild", "txscreens",
     "font", "glyphs", "statfont",
     "xtx_decode", "xtx_encode", "imagetext", "chrtex",
     "vif", "gltf", "xhr", "xap", "pxy", "models_sweep", "blend",

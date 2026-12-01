@@ -1,5 +1,97 @@
 # Episode III fonts (`font.py`)
 
+This page is about the letters the game draws on screen: where the fonts
+are on the disc, how to take them out as pictures and put them back, and
+how new letters for a translation get added. The first part is plain; the
+full detail follows under [Technical details](#technical-details).
+
+## In short
+
+* The game has two fonts, `font0.bin` and `font1.bin`. Each one holds up to
+  4,096 letters as small pictures (a glyph is a letter as the game draws
+  it; a font cell is a slot in the game's font).
+* The kit can write each font out as four PNG sheets you can open in any
+  image editor, and build a new font file from the edited sheets. The round
+  trip is byte-exact: no edit means no change.
+* It can also tell you how wide a line of text will be on screen, using the
+  game's own rules, so you know whether a translated line fits.
+* New letters for a translation (other alphabets, accents, Japanese in the
+  USA build) go into slots the game never uses. That part is done by
+  `glyphs.py`, at the end of this page, and the `lang` commands in
+  [SCRIPTS.md](SCRIPTS.md) use it for you.
+* The USA font and the Japanese font are different. The USA one reuses the
+  slots of the Japanese kana for accented Latin letters.
+
+## Step by step
+
+The commands are on cards in the **Fonts & scripts** section of the app.
+On the command line:
+
+1. Take the fonts out of your disc image:
+
+   ```sh
+   python cli.py font-extract --iso "Disc 1.iso" --out fonts/
+   ```
+
+   This writes a reference copy of each font, four PNG sheets per font, the
+   letter widths as a `.csv`, and a table of which code draws which cell.
+2. Edit a sheet in an image editor. Keep its size and its four grey levels.
+3. Build a new font file from the edited sheets:
+
+   ```sh
+   python cli.py font-rebuild --ref fonts/font0.bin --sheets fonts/ --out new.bin
+   ```
+
+   The new file is always the same size as the old one, so it can be
+   patched straight back (see [REPACK.md](REPACK.md)).
+4. To check how wide a line will be, `font-measure` measures a text with the
+   disc's own rules:
+
+   ```sh
+   python cli.py font-measure --iso "Disc 1.iso" --text '$prop1;$han1;Text'
+   ```
+
+For the exact options of every command, see [Commands](#commands) below.
+
+## How it works
+
+**One picture, four letters.** Each cell of the font file is a small 20x24
+picture. Every pixel byte holds four separate 2-bit values, so one cell
+carries four letters at once, each with four grey levels. The kit writes
+each of the four layers as its own sheet.
+
+**Codes become cells by rules in the game program.** When the game draws a
+text, it turns each one- or two-byte code into a cell number using rules
+in its main program. The kit reads those rules out of the program on your
+disc, so the same code works for the USA discs, the Japanese discs and the
+May 2006 prototype.
+
+**Two kinds of width.** Some letters are drawn proportionally (each letter
+as wide as its ink), others at a fixed width of 19 pixels. The font keeps a
+left and right edge for the proportional ones.
+
+**Japanese and USA builds read text differently.** On the Japanese discs
+every byte from 0xA0 up starts a two-byte character. On the USA discs those
+bytes are single Latin-1 letters such as `é`. That is why adding Japanese
+to the USA build needs an "unlock": a small change to the game program.
+
+## Good to know
+
+* The `jp` unlock (Japanese on the USA disc) was booted in PCSX2 (the PS2
+  emulator) on USA Disc 1. The `jp-gate` and `jp-prop` unlocks alone, the
+  donated kana and the glyph placement rules on this page have notes saying
+  they are untested in PCSX2; see [Open](#open).
+* Six long help-bar lines in the menus measure wider than the screen; the
+  game must shrink or scroll them. That was not checked in game.
+* The order of the letters in the small 8x8 system font is not known. It
+  does not affect the round trip.
+
+## Technical details
+
+For the technically curious: byte layouts, addresses and the evidence.
+
+### Where the fonts are
+
 Episode III has two bitmap fonts, `\mnu\xx\font0.bin` and `\mnu\xx\font1.bin`,
 where `xx` is `us` on the USA discs and the May 2006 prototype and `jp` on the
 Japanese discs (SLPS_256.40/41). They live in the shared X3.01/X3.02 space and
@@ -19,7 +111,7 @@ were kept. The file layer has no region branch (the round trip is byte-exact
 on all four fonts); the addressing is region-parameterised, with every rule
 read from the executable (see "Regions").
 
-## File layout
+### File layout
 
 | offset  | size     | contents |
 |---------|----------|----------|
@@ -75,7 +167,7 @@ The exported PNG is that texture. It holds ASCII and half-width katakana.
 Which glyph sits at which position (the UV layout) has not been worked out.
 That does not affect the round trip.
 
-## Addressing
+### Addressing
 
 All tables are read from the boot executable by VA through its program headers.
 The data segment maps VA = file offset + 0x11F000 in every build. `PROFILES` is
@@ -159,7 +251,7 @@ The functions behind each rule, with SLUS_213.89 addresses:
   of the text wins. `Addressing.tokens()` splits a string into commands,
   control sequences and characters.
 
-## Regions
+### Regions
 
 `Addressing.from_executable` reads four rules from the code at the profile's
 VAs, each checked against the instruction shape it must have (a profile at the
@@ -196,7 +288,7 @@ through the extra-kanji lists and E5D0 is in neither, so the game would draw
 cell 0x7F there (not checked in game). 74 codes resolve in only one font; all
 are extra-list kanji (lead >= 0xD0), which are per font by design.
 
-## Commands
+### Commands
 
 ```
 font-extract --iso DISC.iso --out DIR
@@ -218,7 +310,7 @@ font-donor (--from ISO | --from-font0/1 FILE) (--to ISO | --to-font0/1 FILE) --c
 
 All of them read the font folder (`us` / `jp`) from the executable's profile.
 
-## Japanese glyph donor (`font-donor`)
+### Japanese glyph donor (`font-donor`)
 
 The round-1 `font-jp-kana` helper copied kana from the Episode II Japan font.
 It is gone: the donor must be the Episode III Japan disc, because its font0
@@ -262,7 +354,7 @@ English text no longer needs them):
 - extras: `--cells 3989-4088` copies the Japanese extra-kanji cells, which
   match the exe's lists (the USA ones do not).
 
-## Measurer check (retail menutext.txd, Disc 1, font0)
+### Measurer check (retail menutext.txd, Disc 1, font0)
 
 These numbers come from 20 strings, every 17th string longer than 6 bytes, each
 measured from a fresh state. Lines are split at CR LF; in the font's control
@@ -285,14 +377,14 @@ table 0x0D takes one operand, so CR LF counts as one control sequence.
   directional buttons)") measure 700-763 px. They must be drawn with a smaller
   `$zoom` or scrolled. This was not checked in game.
 
-## New glyphs (`glyphs.py`)
+### New glyphs (`glyphs.py`)
 
 Borrowed from `Xenosaga1PythonExtractor/glyphs.py`: `Glyph`, `GlyphSet` (json,
 `from_png`), the `TTFRenderer` (uharfbuzz shaping, fonttools outlines, the
 kit's scanline rasteriser) and the glyph keys `langpack` uses. fonttools and
 uharfbuzz are required. New: the slot model, the retail scan, the unlocks.
 
-### Slot model (`SlotModel`, `build_model`, `model_from_disc`)
+#### Slot model (`SlotModel`, `build_model`, `model_from_disc`)
 
 A slot is a cell a code can reach that nothing retail draws. Reachable cells
 come from the build's addressing (`reachable`: every single byte the gate
@@ -348,7 +440,7 @@ placed keep their codes; a set made for another build/unlock is refused.
 `GlyphSet.check(addressing, model)` verifies that no slot is reserved and that
 every code draws its cell. Codes are 1 or 2 bytes, saved as hex in the json.
 
-### Unlocks (`UNLOCKS`, `apply_patches`, `glyphs-unlock`) — `jp` booted in PCSX2 (USA Disc 1, 2026-11-20; `jp-gate` / `jp-prop` alone not booted)
+#### Unlocks (`UNLOCKS`, `apply_patches`, `glyphs-unlock`) — `jp` booted in PCSX2 (USA Disc 1, 2026-11-20; `jp-gate` / `jp-prop` alone not booted)
 
 Patch descriptors (VA, old bytes, new bytes) for the USA / prototype
 executable (the words also live in `font.UNLOCK_SITES`). Every old word is
@@ -368,7 +460,7 @@ keeps its `us` profile (`profile_for` undoes known unlock sites for the hash);
 `model_from_disc` on it reads the retail text under the retail rules and
 reports unlock `jp`. The PCSX2 boot test has not been run.
 
-### Commands
+#### Commands
 
 ```
 glyphs-slots    --iso DISC.iso [--unlock MODE] [--require-blank] [--include-untranslated]
@@ -388,7 +480,7 @@ writes one executable file; `patch --iso D1 --iso D2 --set SLUS_213.89=FILE`
 then puts it on both discs (a pair's boot executables are byte-identical, so
 patch writes the change to Disc 2's own copy too).
 
-## Open
+### Open
 
 - The glyph order inside the 8x8 system font is not known.
 - Half-size mode was ported from the width function only. Ruby layout is not

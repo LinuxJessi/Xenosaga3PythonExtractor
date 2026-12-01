@@ -1550,6 +1550,20 @@ def self_test() -> int:
           + ", ".join(f"{k} {v or 'MISSING'}" for k, v in deps["packages"].items()))
     check(all(deps["packages"].values()), "all five required packages are installed")
     print(f"      ffmpeg {deps['ffmpeg'] or '-'} | blender {deps['blender'] or '-'} | 7z {deps['7z'] or '-'}")
+    real_socket = socket.socket
+
+    class _NoBind(real_socket):          # every port taken
+        def bind(self, addr):
+            raise OSError(48, "Address already in use")
+    socket.socket = _NoBind
+    try:
+        try:
+            got = f"port {_free_port()}"
+        except OSError as exc:
+            got = str(exc)
+    finally:
+        socket.socket = real_socket
+    check("no free port" in got, f"no port is free: the kit says so, it does not open localhost:0 ({got})")
     html = page()
     check("__XS3_CSS__" not in html and ".card-head" in html and "/schema" in html
           and ".section" in html, "page assembled")
@@ -1599,7 +1613,7 @@ def _free_port() -> int:
                 return s.getsockname()[1]
         except OSError:
             continue
-    return 0
+    raise OSError("no free port on 127.0.0.1")
 
 
 def editor_mode(argv0: Optional[str] = None) -> bool:
@@ -1637,13 +1651,17 @@ def serve(port: Optional[int] = None, open_browser: bool = True, start: str = "/
     if editor_only():
         os.environ["XS3_EDITOR_ONLY"] = "1"      # txserver reads it: the page hides the extractor link
         start = "/editor"
-    port = int(port or os.environ.get("PORT") or _free_port())
-    url = f"http://localhost:{port}/"
+    try:
+        port = int(port or os.environ.get("PORT") or _free_port())
+    except OSError as exc:
+        _fatal("Could not start local server", f"No free port on {HOST} — {exc}.")
     try:
         server = ThreadingHTTPServer((HOST, port), Handler)
     except OSError as exc:
         _fatal("Could not start local server", f"Failed to bind to {HOST}:{port} — {exc}.\n\n"
                "Most likely something else is already using that port.")
+    port = server.server_address[1]      # the port really bound: never "localhost:0" in the address
+    url = f"http://localhost:{port}/"
     print(f"[gui] {TITLE}")
     print(f"[gui] Open: {url}")
     errs = cli_import_errors()

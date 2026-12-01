@@ -82,8 +82,10 @@ _KWORD_RAW_RE = re.compile(rb"<k([^<>\n]*)>")
 KEYWORD_PAD = 19                       # px the game adds to a keyword's own width (FUN_002730d0: + 0x13)
 _LTAG_RE = re.compile(r"<l(\d+)>")
 _CMD_RE = re.compile(r"\$[a-z]+[0-9A-Fa-f,+\-]*;")
-_BS_RE = re.compile(r"\\(?:\d{1,3}|[A-Za-z])")
-_PRINTF_RE = re.compile(r"%[-+0#]*\d*(?:\.\d+)?[lh]?[diouxXcsfegb]")
+# (\buttonN and %buttonN draw a controller button's icon: the whole word is the code. Seen
+# in PCSX2 2026-11-30: with the letters after \b changed, the screen showed "b" and text.)
+_BS_RE = re.compile(r"\\(?:button\d+|\d{1,3}|[A-Za-z])")
+_PRINTF_RE = re.compile(r"%(?:button\d+|[-+0#]*\d*(?:\.\d+)?[lh]?[diouxXcsfegb])")
 _SPEAKER_RE = re.compile(r"^\[[^\]\n/]{1,60}\]")
 _SPEAKER_RAW_RE = re.compile(rb"^\[[^\]\0\n/]{1,60}\]")
 
@@ -427,6 +429,19 @@ def split_lines(data: bytes) -> List[bytes]:
     return out
 
 
+def width_warning(px: int, width_px: int, kind: Optional[str] = None) -> str:
+    """The warning for a line past its row's width guide (``check``; the editor's
+    server says the same for a line it measures itself). ``kind`` "face": the
+    guide of a voiced line beside its speaker's portrait
+    (txfam_core.EVENT_FACE_PX); left out, a guide between the portrait guide and
+    the window's 469 px that is not a townsperson's 426 is taken for one."""
+    if kind == "face" or (kind is None and 344 <= width_px < 469 and width_px != 426):
+        return (f"a line is {px} px wide; past {width_px} px the speaker's portrait covers its end "
+                f"(no original line of this speaker here is wider): shorten it or break the line")
+    return (f"a line is {px} px wide; past {width_px} px its window is wider than the screen "
+            f"(the game does not wrap): shorten it or break the line")
+
+
 def check(text: str, source: str, font: str = FIELD, ctl: str = "us",
           limit_bytes: Optional[int] = None, measure: Optional[Face] = None,
           width_px: Optional[int] = None, face: str = FONT0, ctx: Optional[Context] = None) -> dict:
@@ -486,8 +501,7 @@ def check(text: str, source: str, font: str = FIELD, ctl: str = "us",
         except Exception:                                          # noqa: BLE001 - a guide, never a refusal
             px, pxl = None, None
     if px is not None and width_px is not None and px > width_px:
-        warnings.append(f"a line is {px} px wide; past {width_px} px its window is wider than the screen "
-                        f"(the game does not wrap): shorten it or break the line")
+        warnings.append(width_warning(px, width_px))
     return {"ok": not errors, "errors": errors, "warnings": warnings,
             "nbytes": nbytes, "px": px, "px_lines": pxl}
 

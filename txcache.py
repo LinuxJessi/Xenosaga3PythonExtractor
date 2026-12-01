@@ -24,6 +24,8 @@ What::
     catalog-<retail id>-<code stamp>.json.gz   one per disc set and kit version
     source-<key>.json.gz                       one per (USA set, Japanese set) pairing
     fonts-v1.json                              the installed-font index (small)
+    image-check-v1.json                        which images were found to be untouched retail discs
+                                               (``txproject.image_check``; small)
 
 An entry is named by what it was made from: the retail id is a hash over each
 disc's boot executable and every index (which record each object's sector and
@@ -73,7 +75,7 @@ MAX_AGE_DAYS = 60
 TMP_AGE = 3600                       # a temp file older than this belongs to a write that died
 
 _ENTRY = re.compile(r"^(catalog|source)-([0-9a-f]{8,64})(?:-([0-9a-f]{8,64}))?\.json\.gz$")
-_PLAIN = re.compile(r"^fonts-v\d+\.json$")
+_PLAIN = re.compile(r"^(?:fonts|image-check)-v\d+\.json$")
 _TMP = re.compile(r"^xs3tx-.*\.tmp$")
 # what the versions before this module wrote into ~/.cache/xs3-txeditor
 _LEGACY = re.compile(r"^(?:[0-9a-f]{40}\.json|source-[0-9a-f]{8,64}\.json|fonts-v\d+\.json|tmp[a-z0-9_]+\.tmp)$")
@@ -227,7 +229,7 @@ def store(kind: str, key: str, value, stamp: str = "", avoid: Iterable[str] = ()
 
 
 def plain_path(name: str) -> Path:
-    """Path of a small uncompressed file of the cache (the font index)."""
+    """Path of a small uncompressed file of the cache (the font index, the image checks)."""
     if not _PLAIN.match(name):
         raise ValueError(f"not a cache file name: {name!r}")
     _clean_legacy()
@@ -273,7 +275,9 @@ def prune(keep: str = "", now: Optional[float] = None) -> List[str]:
             _unlink(p)
             gone.append(p.name)
             left = [x for x in left if x[0] != p]
-    total = sum(x[2] for x in left)
+    # (only the entries count: the font list, the image checks and a fresh temporary file are
+    # not evicted here, so their bytes must not empty the cache of everything else)
+    total = sum(x[2] for x in left if _ENTRY.match(x[0].name))
     for p, _mt, size in sorted((x for x in left if _ENTRY.match(x[0].name) and x[0].name != keep),
                                key=lambda x: x[1]):
         if total <= MAX_BYTES:
@@ -295,7 +299,7 @@ def info() -> dict:
         except OSError:
             continue
         m = _ENTRY.match(p.name)
-        entries.append({"name": p.name, "kind": m.group(1) if m else ("fonts" if _PLAIN.match(p.name) else "temp"),
+        entries.append({"name": p.name, "kind": m.group(1) if m else (p.name.rsplit("-v", 1)[0] if _PLAIN.match(p.name) else "temp"),
                         "bytes": st.st_size,
                         "used": time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime))})
     return {"path": str(d), "exists": d.is_dir(), "bytes": sum(e["bytes"] for e in entries),

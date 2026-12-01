@@ -239,6 +239,13 @@ _RAW = [
 # right-to-left scripts (used for custom "other" targets too)
 RTL_SCRIPTS = {"Arab", "Hebr", "Syrc", "Thaa", "Nkoo", "Adlm", "Mand", "Samr", "Rohg"}
 
+# Scripts whose letters join (a joining stroke, or the Devanagari/Bengali/Gurmukhi
+# headline): their targets default to "tight" (langpack.scan tight). The game's
+# printer (FUN_00184b30 -> FUN_00184188) draws a glyph inside its own advance, with
+# a blank column each side of the ink, so without it every join shows a gap.
+# Seen in PCSX2 on 2026-11-28: Arabic and N'Ko joined. The same set as Episode II's kit.
+TIGHT_SCRIPTS = {"Arab", "Syrc", "Nkoo", "Adlm", "Mand", "Rohg", "Mong", "Deva", "Beng", "Guru"}
+
 
 def _native_both(ch: str) -> bool:
     """The TABLE's answer, which is for the USA discs whatever disc a caller
@@ -476,11 +483,17 @@ def _languages_usa(query: str = "") -> List[dict]:
 
 def _profile_usa(code: str) -> Optional[dict]:
     """The TARGETS entry for a language code (case-insensitive; "pt_BR" and
-    "pt-br" both find pt-BR; a region falls back to the base language)."""
+    "pt-br" both find pt-BR). A tag the list lacks falls back to its longest
+    listed prefix: "pa-Arab-PK" finds pa-Arab (Shahmukhi, right to left)
+    before pa (Gurmukhi)."""
     if not code:
         return None
-    c = code.replace("_", "-").lower()
-    return _BY_CODE.get(c) or _BY_CODE.get(c.split("-", 1)[0])
+    parts = code.replace("_", "-").lower().split("-")
+    for n in range(len(parts), 0, -1):
+        hit = _BY_CODE.get("-".join(parts[:n]))
+        if hit:
+            return hit
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -488,10 +501,12 @@ def _profile_usa(code: str) -> Optional[dict]:
 # ---------------------------------------------------------------------------
 _TARGET_KEYS = {
     "code": str, "kind": str, "script": str, "language": str, "rtl": bool, "font": str,
-    "face": int, "px": float, "baseline": int, "xscale": float, "align": str, "wrap": int,
+    "face": int, "px": float, "baseline": int, "xscale": float, "align": str, "wrap": int, "tight": bool,
+    "unlock": str,
     "battle_font": str, "battle_face": int, "battle_px": float, "battle_baseline": int,
     "battle_xscale": float,
 }
+_UNLOCK_PINS = ("none", "jp-gate", "jp-prop", "jp")       # glyphs.UNLOCK_MODES
 
 
 def normalise_target(t: dict) -> dict:
@@ -509,6 +524,11 @@ def normalise_target(t: dict) -> dict:
     align     "left" | "right" (right needs a wrap width; RTL dialogue)
     wrap      px to wrap translated lines at (0 = leave wrapping to the game;
               default: 0 for left-to-right, the row's guide / 370 px for RTL)
+    tight     joining letters touch (langpack.scan tight; default: on for the
+              scripts in TIGHT_SCRIPTS). Preview and build both read it.
+    unlock    pins the executable unlock of a build (scan_fitting): "none"
+              refuses the kanji rows even when the letters do not fit; left
+              out, the build opens them only when it must
     battle_font, battle_face, battle_px, battle_baseline, battle_xscale
               the same for the battle HUD grid (default: font/face, 13 px)
     """
@@ -540,6 +560,8 @@ def normalise_target(t: dict) -> dict:
         raise TargetError(f"kind must be one of {', '.join(KINDS)}, not {out['kind']!r}")
     if "align" in out and out["align"] not in ("left", "right"):
         raise TargetError("align must be 'left' or 'right'")
+    if "unlock" in out and out["unlock"] not in _UNLOCK_PINS:
+        raise TargetError(f"unlock must be one of {', '.join(_UNLOCK_PINS)}, not {out['unlock']!r}")
     for k in ("face", "battle_face", "wrap"):
         if out.get(k, 0) < 0:
             raise TargetError(f"{k} must not be negative")
@@ -581,8 +603,11 @@ def resolve_target(project: dict) -> dict:
          "px": given.get("px", render["px"]), "baseline": given.get("baseline", render["baseline"]),
          "xscale": given.get("xscale", render["xscale"]),
          "align": given.get("align", "left"), "wrap": given.get("wrap"),
+         "tight": given.get("tight", script in TIGHT_SCRIPTS),
          "name": prof.get("name") or code or "?",
          "lacking": prof.get("lacking", "") if kind == "script-hybrid" else ""}
+    if script == "Latn" and "px" not in given and "baseline" not in given:
+        t["fit"] = "latin"                           # sized to the disc's own Latin letters (latin_fit)
     if given.get("unlock"):
         t["unlock"] = given["unlock"]                # pinned (see scan_fitting); otherwise as needed
     t["battle_font"] = given.get("battle_font", t["font"])
@@ -1184,13 +1209,84 @@ def sync_keywords(enc: Path, state, edits: Dict[str, str]) -> int:
 AUTO_UNLOCK = "jp-gate"
 
 
-def scan_args(target: dict, unlock: str = "none") -> dict:
-    """``langpack.scan`` keyword arguments of a resolved target."""
-    return {"ttf": target.get("font") or None, "px": float(target.get("px") or 20.0),
-            "baseline": int(target.get("baseline") or 17), "face": int(target.get("face") or 0),
+_LATIN_FIT: Dict[tuple, Optional[dict]] = {}
+
+
+def _xheight_ratio(font_path: str, face: int = 0) -> Optional[float]:
+    """x-height of a font as a part of its em (OS/2 sxHeight, else the top of its x)."""
+    try:
+        import logging
+        from fontTools.pens.boundsPen import BoundsPen
+        from fontTools.ttLib import TTFont
+        logging.getLogger("fontTools").setLevel(logging.ERROR)     # (some system fonts have odd dates: not our business)
+        ft = TTFont(str(font_path), fontNumber=int(face or 0), lazy=True)
+        em = float(ft["head"].unitsPerEm)
+        xh = float(getattr(ft["OS/2"], "sxHeight", 0) or 0) if "OS/2" in ft else 0.0
+        if xh <= 0:
+            gs, name = ft.getGlyphSet(), (ft.getBestCmap() or {}).get(ord("x"))
+            if not name:
+                return None
+            pen = BoundsPen(gs)
+            gs[name].draw(pen)
+            xh = float(pen.bounds[3]) if pen.bounds else 0.0
+        return xh / em if xh > 0 and em > 0 else None
+    except Exception:                                    # noqa: BLE001 - a font fontTools cannot read: no fit
+        return None
+
+
+def latin_fit(iso: str, font_path: str, face: int = 0) -> Optional[dict]:
+    """{"px", "baseline"} that make a Latin letter drawn from ``font_path`` sit like
+    the disc's own Latin letters: the same x-height and the same baseline row as
+    the game font's x (USA: rows 11-18, so DejaVu Sans at 15.5 px on baseline 19;
+    the Japan font's letters are taller). At the default 20 px on row 17 an added
+    œ stood 3 px taller and 2 px higher than the letters around it. None when
+    the disc's font or the font file cannot be measured."""
+    if not iso or not font_path:
+        return None
+    def stamp(p):
+        try:
+            st = os.stat(str(p))
+            return (st.st_size, st.st_mtime_ns)
+        except OSError:
+            return None
+    key = (str(iso), stamp(iso), str(font_path), stamp(font_path), int(face or 0))
+    if key in _LATIN_FIT:
+        return _LATIN_FIT[key]
+    out = None
+    try:
+        import font as fontmod
+        ctx = tc.context(iso)
+        code = ctx.addr.han_code(ord("x"))
+        cell = fontmod.cell_index(ctx.addr.cell(code >> 8, code & 0xFF, 0))
+        img = ctx.fonts[0].cell(cell + fontmod.PROP_CELL_SHIFT if ctx.addr.is_prop(cell) else cell)
+        rows = [y for y, row in enumerate(img) if any(row)]
+        ratio = _xheight_ratio(font_path, face)
+        if rows and ratio:
+            xh = rows[-1] - rows[0] + 1
+            px = round((xh + 0.5) / ratio * 4) / 4       # half a pixel over: the round letters overshoot
+            if 4 <= xh <= 16 and 10.0 <= px <= 24.0 and rows[-1] + 1 <= 23:
+                out = {"px": px, "baseline": rows[-1] + 1}
+    except Exception:                                    # noqa: BLE001 - no fit: the target's own size
+        out = None
+    if out is not None:                 # (a failure may be a passing one: measured again next time)
+        _LATIN_FIT[key] = out
+    return out
+
+
+def scan_args(target: dict, unlock: str = "none", iso: Optional[str] = None) -> dict:
+    """``langpack.scan`` keyword arguments of a resolved target. With ``iso``, a
+    Latin target that names no size of its own is sized to that disc's letters
+    (``latin_fit``); the preview and the build both pass the disc."""
+    px, baseline = float(target.get("px") or 20.0), int(target.get("baseline") or 17)
+    if iso and target.get("fit") == "latin" and target.get("font"):
+        fit = latin_fit(iso, target["font"], int(target.get("face") or 0))
+        if fit:
+            px, baseline = fit["px"], fit["baseline"]
+    return {"ttf": target.get("font") or None, "px": px,
+            "baseline": baseline, "face": int(target.get("face") or 0),
             "script": target.get("script") or None,
             "language": (target.get("language") or None), "rtl": bool(target.get("rtl")),
-            "unlock": unlock}
+            "tight": bool(target.get("tight")), "unlock": unlock}
 
 
 def scan_fitting(langpack, iso: str, tree: Path, pack: Path, target: dict, log) -> str:
@@ -1204,7 +1300,7 @@ def scan_fitting(langpack, iso: str, tree: Path, pack: Path, target: dict, log) 
     pinned = target.get("unlock")
     first = pinned if pinned in glyphmod.UNLOCK_MODES else "none"
     try:
-        langpack.scan(iso, tree, pack, log=log, **scan_args(target, first))
+        langpack.scan(iso, tree, pack, log=log, **scan_args(target, first, iso))
         return first
     except glyphmod.GlyphError as exc:
         if "out of font cells" not in str(exc) or first != "none" or pinned == "none":
@@ -1218,7 +1314,7 @@ def scan_fitting(langpack, iso: str, tree: Path, pack: Path, target: dict, log) 
         f"é, ä, ® and the like is re-encoded for it)")
     shutil.rmtree(pack, ignore_errors=True)
     try:
-        langpack.scan(iso, tree, pack, log=log, **scan_args(target, AUTO_UNLOCK))
+        langpack.scan(iso, tree, pack, log=log, **scan_args(target, AUTO_UNLOCK, iso))
         return AUTO_UNLOCK
     except glyphmod.GlyphError as exc:
         if "out of font cells" not in str(exc):
@@ -1228,7 +1324,7 @@ def scan_fitting(langpack, iso: str, tree: Path, pack: Path, target: dict, log) 
     log("still more letters than cells: also using the accented-letter cells that no line of "
         "this project draws any more")
     shutil.rmtree(pack, ignore_errors=True)
-    langpack.scan(iso, tree, pack, log=log, reclaim_latin="unused", **scan_args(target, AUTO_UNLOCK))
+    langpack.scan(iso, tree, pack, log=log, reclaim_latin="unused", **scan_args(target, AUTO_UNLOCK, iso))
     return AUTO_UNLOCK
 
 
@@ -1310,7 +1406,7 @@ def _preview_pack(retail: str, target: dict, text: str):
     import langpack
     import region as regionmod
     import textpack
-    args = scan_args(target)
+    args = scan_args(target, iso=retail)
     letters = "".join(sorted(set(coverage(text, target)["glyph"])))
     st = os.stat(retail)
     try:
@@ -1412,6 +1508,12 @@ def selftest(iso: Optional[str], out: Optional[str] = None) -> int:
           and "<" not in cov["native"] + cov["glyph"],
           f"coverage: Polish letters need glyphs ({cov['glyph']}), tags are not counted")
     check(coverage("Ж", "builtin")["impossible"] == "Ж", "a builtin target cannot draw a foreign letter")
+    pa = profile("pa-Arab-PK") or {}
+    check(pa.get("code") == "pa-Arab" and pa.get("script") == "Arab" and pa.get("rtl")
+          and (profile("pt_br") or {}).get("code") == "pt-BR" and (profile("fr-CA") or {}).get("code") == "fr"
+          and profile("zz-Zzzz") is None,
+          f"a tag the list lacks takes its longest listed prefix: pa-Arab-PK is {pa.get('code')} "
+          f"({pa.get('script')}, right to left), not pa")
     # too many new letters for the free cells: the scan is redone with the kanji rows open
     import glyphs as _gm
     import types
@@ -1440,6 +1542,15 @@ def selftest(iso: Optional[str], out: Optional[str] = None) -> int:
         except _gm.GlyphError:
             pinned_ok = _FakeLp.calls == ["none"]
         check(pinned_ok, "a project that pins unlock none is refused, not unlocked")
+        fr_t = resolve_target({"language": "fr", "target": {"code": "fr"}})
+        check(fr_t.get("fit") == "latin" and "fit" not in resolve_target({"language": "fr", "target": {"code": "fr", "px": 18}})
+              and "fit" not in resolve_target({"language": "ru", "target": {"code": "ru"}})
+              and abs((_xheight_ratio(str(BUNDLED_FONT)) or 0) - 0.547) < 0.002
+              and scan_args(dict(fr_t, font=str(BUNDLED_FONT)))["px"] == 20.0,
+              "added Latin letters are sized to the disc's letters unless the project names a size (x-height of the kit font read)")
+        pin = resolve_target({"language": "ko", "target": {"code": "ko", "font": "x.ttf", "unlock": "none"}})
+        check(pin.get("unlock") == "none" and normalise_target({"code": "ko", "unlock": "none"}).get("unlock") == "none",
+              "the pin survives the project's own validation (it used to be dropped as an unknown key)")
 
         class _FakeLp2:
             calls: List[tuple] = []
@@ -1454,6 +1565,19 @@ def selftest(iso: Optional[str], out: Optional[str] = None) -> int:
         check(used == AUTO_UNLOCK and _FakeLp2.calls == [("none", False), (AUTO_UNLOCK, False),
                                                           (AUTO_UNLOCK, "unused")],
               f"still too many after the unlock: the unused accented-letter cells are taken too ({_FakeLp2.calls})")
+
+        class _FakeLp3:
+            tight: List[object] = []
+
+            @staticmethod
+            def scan(iso, tree, pack, log=None, reclaim_latin=False, tight=None, **kw):
+                _FakeLp3.tight.append(tight)
+                if not reclaim_latin:
+                    raise _gm.GlyphError("out of font cells at key 'u:x' (1 placed)")
+        scan_fitting(_FakeLp3, "x.iso", tmpd, tmpd / "xs3-nonexistent-pack",
+                     resolve_target({"language": "hi", "target": {"code": "hi", "font": "x.ttf"}}), lambda *a: None)
+        check(_FakeLp3.tight == [True, True, True],
+              f"tight reaches every stage of the scan (as is, unlocked, with the unused cells) ({_FakeLp3.tight})")
         tc.context = lambda iso=None: types.SimpleNamespace(addr=types.SimpleNamespace(gate="euc"))
         _FakeLp.calls = []
         try:
@@ -1466,6 +1590,21 @@ def selftest(iso: Optional[str], out: Optional[str] = None) -> int:
         tc.context = _ctx
     t = resolve_target({"language": "ru", "target": {"code": "ru", "px": 19}})
     check(t["kind"] == "script" and t["script"] == "Cyrl" and t["px"] == 19.0, "resolve_target")
+    # tight: joining scripts default on; preview and build both read it through scan_args
+    tgs = {c: resolve_target({"language": c, "target": {"code": c, "font": "x.ttf"}}) for c in ("ar", "nqo", "hi", "ru", "he")}
+    ta = {c: scan_args(t_)["tight"] for c, t_ in tgs.items()}
+    off = resolve_target({"language": "ar", "target": {"code": "ar", "font": "x.ttf", "tight": False}})
+    on = resolve_target({"language": "ru", "target": {"code": "ru", "font": "x.ttf", "tight": True}})
+    check(ta == {"ar": True, "nqo": True, "hi": True, "ru": False, "he": False}
+          and all(tgs[c]["tight"] is ta[c] for c in ta) and scan_args(off)["tight"] is False
+          and scan_args(on, AUTO_UNLOCK)["tight"] is True and normalise_target({"tight": True}) == {"tight": True}
+          and TIGHT_SCRIPTS == {"Arab", "Syrc", "Nkoo", "Adlm", "Mand", "Rohg", "Mong", "Deva", "Beng", "Guru"},
+          f"tight is on for Arabic, N'Ko and Hindi, off for Russian and Hebrew, and a project can set it either way ({ta})")
+    try:
+        normalise_target({"tight": "yes"})
+        check(False, "tight must be true or false")
+    except TargetError:
+        check(True, "tight must be true or false")
     check(tree_body("#a\nb") == "⟦23⟧a\\nb", "tree body form")
     ok_shape, msg = shaping_available()
     check(ok_shape, f"shaping: {msg}")
@@ -1489,6 +1628,24 @@ def selftest(iso: Optional[str], out: Optional[str] = None) -> int:
             check(profile("ja")["kind"] == "builtin" and profile("ru")["kind"] == "builtin"
                   and profile("fr")["kind"] == "script-hybrid",
                   "Japanese disc: ja and ru builtin (JIS rows), fr needs é drawn")
+        if ok_shape and BUNDLED_FONT.is_file():
+            # an added Latin letter sits like the disc's own: same baseline row, x-height within a pixel
+            import font as _fm
+            import glyphs as _gl
+            fit = latin_fit(iso, str(BUNDLED_FONT)) or {}
+            code = ctx.addr.han_code(ord("x"))
+            cell = _fm.cell_index(ctx.addr.cell(code >> 8, code & 0xFF, 0))
+            img = ctx.fonts[0].cell(cell + _fm.PROP_CELL_SHIFT if ctx.addr.is_prop(cell) else cell)
+            gx = [y for y, row in enumerate(img) if any(row)]
+            got = []
+            if fit:
+                r = _gl.TTFRenderer(str(BUNDLED_FONT), px=fit["px"], baseline=fit["baseline"])
+                bm = r.render_text("x", "u:x").bitmap
+                got = [y for y, row in enumerate(bm) if any(row)]
+            check(bool(fit) and bool(got) and got[-1] == gx[-1] and abs(got[0] - gx[0]) <= 1
+                  and scan_args(with_font(resolve_target({"language": "pl", "target": {"code": "pl"}}), "ł"), iso=iso)["px"] == fit.get("px"),
+                  f"added Latin letters sit like the disc's own: the kit font's x on rows {got[:1]}-{got[-1:]} "
+                  f"beside the disc's x on rows {gx[0]}-{gx[-1]} ({fit})")
         ttf = _find_font("Arial.ttf", "DejaVuSans.ttf", "NotoSans-Regular.ttf")
         if ttf and ok_shape:
             tgt = resolve_target({"language": "ru", "target": {"code": "ru", "font": ttf}}) if ctx.display == "us" \
@@ -1513,6 +1670,38 @@ def selftest(iso: Optional[str], out: Optional[str] = None) -> int:
                     check(False, "a language of another script without a font is refused")
                 except TargetError:
                     check(True, "a language of another script without a font is refused")
+            arial, nko = _find_font("Arial.ttf"), _find_font("NotoSansNKo-Regular.ttf")
+            if ctx.display == "us" and arial:
+                ar = resolve_target({"language": "ar", "target": {"code": "ar", "font": arial}})
+                line = "يبدو أن كل شيء يسير بسلاسة."
+                p_on, p_off = _preview_pack(iso, ar, line), _preview_pack(iso, dict(ar, tight=False), line)
+                sides = Counter(v.get("tight", "") for v in p_on.gs.slots.values())
+                png_on, enc_on = preview(iso, ar, line)
+                png_off, _e = preview(iso, dict(ar, tight=False), line)
+                # (which one-sided glyphs there are depends on the font: Arial draws its initial
+                # forms with the medial glyphs, so none joins on its left only)
+                check(p_on.cfg["tight"] and sides["lr"] and sides["l"] + sides["r"] and sides[""]
+                      and not p_on.gs.clipped(p_on.fonts[0]) and not p_off.cfg["tight"]
+                      and not any(v.get("tight") for v in p_off.gs.slots.values())
+                      and not p_off.gs.clipped(p_off.fonts[0]) and png_on != png_off and "?" not in enc_on,
+                      f"Arabic preview: the font's joins become tight sides ({dict(sides)}: both sides, one side, "
+                      f"neither), no ink outside the drawn columns; with tight off the same line keeps the font's "
+                      f"own spacing")
+                # the same line scanned with other text beside it (as a build scans a project):
+                # every glyph of the line keeps its metric pair and its sides
+                p_more = _preview_pack(iso, ar, line + " مرحبا بكم، ورد دار إنهاء كتب")
+                pair = lambda v: (v["left"], v["right"], v.get("tight", ""))
+                moved = {k: (pair(v), pair(p_more.gs.slots[k])) for k, v in p_on.gs.slots.items()
+                         if k not in p_more.gs.slots or pair(v) != pair(p_more.gs.slots[k])}
+                check(len(p_more.gs.slots) > len(p_on.gs.slots) and not moved,
+                      f"the line's {len(p_on.gs.slots)} glyphs get the same pairs and sides when more text is "
+                      f"scanned with it ({len(p_more.gs.slots)} glyphs): a preview spaces a line as the build does "
+                      f"{list(moved.items())[:2]}")
+            if ctx.display == "us" and nko:
+                nq = resolve_target({"language": "nqo", "target": {"code": "nqo", "font": nko}})
+                pngs_n, enc_n = preview(iso, nq, "ߒߞߏ ߞߊ߲، ߌ ߣߌ ߛߐ߲߬ߜߐ߫؟")
+                check(nq["tight"] and nq["rtl"] and len(pngs_n) == 1 and "?" not in enc_n and "⟦" in enc_n,
+                      "N'Ko previews right to left with its Arabic comma and question mark drawn from the N'Ko font")
             kwl = "[A]x <kcœur> y<f>" if ctx.display == "us" else "[A]x <kcafé> y<f>"
             pngs3, enc3 = preview(iso, resolve_target({"language": "fr", "target": {"code": "fr"}}), kwl)
             check(len(pngs3) == 2 and "⟦3C⟧k" in enc3 and "⟦3E⟧" in enc3,

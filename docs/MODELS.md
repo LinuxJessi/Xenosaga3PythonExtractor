@@ -1,8 +1,84 @@
 # Models: `.pxy` meshes, `.xhr` skeletons, texture link
 
-What the kit knows about Episode III's model files, how each fact was
-established, and what is still open. Using the output in Blender:
-[BLENDER.md](BLENDER.md).
+This page explains how Episode III stores its 3D models, in plain words
+first and then in full detail: how each fact was established and what is
+still open. If you only want to look at the models, go to
+[BLENDER.md](BLENDER.md) instead.
+
+## In short
+
+* The game has 1,609 models per disc: characters, weapons, props, enemies,
+  mechs, menu models and field maps. Both USA discs and the May 2006
+  prototype carry the same set.
+* The kit turns all of them into `.glb` files (a 3D model file that Blender
+  and most 3D apps open), with their textures (the painted pictures wrapped
+  around a model) inside.
+* 1,589 of them convert and pass every check the kit runs. The other 20 are
+  really empty on the disc, so nothing is lost.
+* Skinned models (about 1,000 per disc) come with their skeleton, the bones
+  that make a model posable.
+* Not checked against the running game yet: whether models are mirrored,
+  the colour scale, and which materials should be see-through.
+
+## Getting the models
+
+The everyday way is the **models** and **blend** cards in the app, described
+in [BLENDER.md](BLENDER.md). The command lines are in
+[Reproducing](#reproducing) below.
+
+## How it works
+
+**Models live inside package files.** A character (`.chr`), weapon
+(`.wpn`) or map (`.map`) file is a small package with several parts inside:
+the mesh (`pxy`), its textures (`txy`), its skeleton (`xhr`) and a few
+others. Field maps are also compressed, so the kit unpacks them first.
+
+**The mesh is the real thing.** The `.pxy` part is the full model the game
+draws, not a simplified stand-in for collisions.
+
+**The game packs points in three ways.** Each small batch of the mesh says
+how it is packed, so one file can mix them:
+
+* the ordinary way, also used by Episode II (layout F);
+* a compact way that stores positions as small whole numbers and scales
+  them back up (layout Q); 61 files use it, among them several KOS-MOS and
+  Shion models;
+* a way for field maps that has no lighting directions, only colours with
+  the lighting already painted in (layout U). That is why maps look flat
+  in Blender: the light is baked into the colours.
+
+**Textures are found by address.** Each part of a mesh says where in the
+PS2's video memory its texture sits. Each texture in the package says where
+it gets loaded. Matching the two links every textured part to its picture,
+with no misses on any disc.
+
+**Skeletons are Episode II's, with wider records.** The bones and their
+order follow Episode II; each record just holds more bytes. When the kit
+poses the skeleton at rest, the mesh lands where the game stored it.
+
+**Some maps have a second mesh for their moving parts.** 310 maps hide a
+second, complete mesh inside the first: ships, rubble, crystals, moving
+floors. The game draws it after the still part and hands it to its motion
+player. The kit exports it, but in its resting pose, because that motion
+is not decoded yet.
+
+## Good to know
+
+* The motion of those moving map parts (the `PAM` block), the `epf` slot
+  and a few skeleton tables are not decoded; the full list is under
+  [Open](#open).
+* About twenty textures per field map look noisy, because their colours
+  come from the game's state while it runs, not from the disc.
+* Two models (`mdl\obj\E3obj287.chr` and `mdl\rob\npr\M3_npcr15.chr`)
+  have 125 points that point past the end of a bone list. The kit leaves
+  them on the skeleton root and says so in the file.
+* 21 models have a few bones whose resting position on the skeleton
+  differs from where the mesh was attached; the kit uses the mesh's
+  version, so the model looks right. Why they differ is not known.
+
+## Technical details
+
+For the technically curious: the rest of this page is the evidence.
 
 Code: `vif.py` (strict VIF walker), `pxy.py` (mesh decoder, invariants,
 GLB export), `xhr.py` (skeleton), `gltf.py` (GLB writer/reader),
@@ -20,7 +96,7 @@ Evidence kinds, as in the Episode II page:
 * **number**: a sweep over a disc's files, with the count;
 * **image**: looked right in a software render or a Blender import.
 
-## Reproducing
+### Reproducing
 
 ```sh
 python cli.py models --iso "Disc 1.iso" --iso "Disc 2.iso" --iso "proto.iso" --out out/models
@@ -34,7 +110,7 @@ indexes (`x3index.py`): a file's ISO offset is (index extent + sector) x
 2048. That works unchanged on the May 2006 prototype, whose layout
 differs from the retail `lba/` tables.
 
-## Where models live
+### Where models live
 
 A disc has 1,609 models (all in X3.00, so both USA discs and the
 prototype carry the same set):
@@ -67,7 +143,7 @@ motion-only weapon package.
 The `.pxy` is the full render mesh, not a proxy or collision mesh (the
 decoded meshes are the textured characters and rooms; **image**).
 
-## `.pxy` version 0.15
+### `.pxy` version 0.15
 
 Header, tables, draw list and draw items are the Episode II layout
 unchanged (`pxy.parse`; **number**: 1,588 files version 0.15 and one 0.14
@@ -127,7 +203,7 @@ proven: materials are double-sided.
 **Batch limits** (**number**): n <= 30 in all three layouts (the Episode
 II limit); kinds 0 and 3 in all three.
 
-## A second pxy at header +0xD0
+### A second pxy at header +0xD0
 
 Header words 0xC0..0xFF are eight (offset, size) slots. Three are used:
 
@@ -188,7 +264,7 @@ model changes status, and every check-failed count stays 0.
 **Material batches** are the Episode II layout unchanged (shader id, SW
 and TW, TEX0, CLAMP, ALPHA); 230,642 textured material batches on Disc 1.
 
-## Texture link
+### Texture link
 
 Every textured material batch names its texture by GS address:
 
@@ -210,7 +286,7 @@ two-bank field-map txy the chrtex bank overlay is used: Episode II's
 chrtex's overlay was tuned on Episode III. About twenty entries per map
 take their palette from run-time state and look noisy.
 
-## Skeleton (`.xhr` 3.0)
+### Skeleton (`.xhr` 3.0)
 
 Every Episode III skeleton is version 3.0 (1,017 on Disc 1; the loader
 `FUN_00299350` asserts `fileVersion >= CURRENT_XHR_VERSION`). Header and
@@ -254,7 +330,7 @@ exporter leaves those vertices on the skeleton root and reports them
 (`palette_overrun` in `check()`, a warning in the `.glb`). Any other
 slot past a list still raises.
 
-## Sweep
+### Sweep
 
 `python cli.py models --iso D1 --iso D2 --iso PROTO --out ...` (about
 100 s per disc on 8 cores), each disc:
@@ -297,7 +373,7 @@ also has a +0xD0 pxy, added since), `mnu\umn.pxy` and
 `E3obj287` finish without error with the expected triangle counts.
 Software renders of KOS-MOS, Allen and `E3_ELS01` looked right.
 
-## Open
+### Open
 
 * The `epf` slot, the `.xhr` tables after run F. (Motion, the `.xap`
   clips in `.sme` and `.wpn` packages, is decoded since 2026-11-21:

@@ -1,17 +1,32 @@
 # Music and sound
 
-Where Episode III keeps its music, what the kit does with it, and why this
-page is so much shorter than the other two kits' `MUSIC.md`.
+This page tells you how to get Xenosaga III's soundtrack and sound effects
+out as WAV files you can play, what is on the discs, and what is not
+decoded yet. It also explains why it is so much shorter than the other two
+kits' `MUSIC.md`.
 
-## The soundtrack is recorded, not sequenced
+## In short
 
-Episode I's field music is sequenced (Procyon SMD/SWD files), and so is
-Episode II's (Standard MIDI files on a KORG driver). Those kits rebuild the
-PS2's synthesizer to turn them into MIDI, SoundFonts and WAV. Episode III has
-nothing of the kind to render: its music is **120 recorded stereo ADX
-streams** sitting directly in `snd\adx\`, beside the folders of voice and
-event audio. So there is no MIDI and no SoundFont to export, and the audio
-you get is the game's own recording, not a model of it.
+* The soundtrack is 120 recorded stereo pieces, 3.31 hours in all. The kit
+  writes each one as a WAV file: the game's own recording.
+* A spreadsheet (`music.csv`) lists each piece's length, sample rate and
+  loop points, so you can make a seamless loop yourself.
+* Voices and system sounds come out as WAV too, in a separate folder.
+* Sound effects come out as one WAV per raw sample. How the game combines
+  them into the sounds you hear is not decoded.
+* Nobody has worked out yet which piece plays in which scene, and the kit
+  does not guess track titles.
+
+## Step by step
+
+1. Unpack your discs with `dump`, as described in
+   [BROWSING.md](BROWSING.md).
+2. In the app, open the **browse** card in the **Browse** section, tick
+   only **music**, and press **Run browse**. On the command line, the
+   second line below does the same. The first line only prints the table of
+   pieces, read straight from the disc, and saves it as `soundtrack.csv`.
+3. Open `out/browse/music/`. Sort `music.csv` by `seconds` to find the long
+   pieces.
 
 ```sh
 python cli.py music-list --iso "Disc 1.iso" --csv soundtrack.csv   # the table, straight from the disc
@@ -22,6 +37,20 @@ python cli.py browse --dump out/dump --stage out/browse --kinds music
 `music/music.csv`. When `audio` runs in the same `browse`, the soundtrack is
 written under `music/` only, not a second time under `audio/`; with `audio`
 alone it stays under `audio/` as before.
+
+## The soundtrack is recorded, not sequenced
+
+Episode I's field music is sequenced (Procyon SMD/SWD files), and so is
+Episode II's (Standard MIDI files on a KORG driver). Sequenced music is a
+list of notes, like sheet music, that the console plays on its own sound
+chip. MIDI is the standard file for such notes; a SoundFont is the set of
+instrument sounds that plays them. Those kits rebuild the
+PS2's synthesizer to turn them into MIDI, SoundFonts and WAV. Episode III has
+nothing of the kind to render: its music is **120 recorded stereo ADX
+streams** (ADX is a compressed sound format the game uses for music and
+voices) sitting directly in `snd\adx\`, beside the folders of voice and
+event audio. So there is no MIDI and no SoundFont to export, and the audio
+you get is the game's own recording, not a model of it.
 
 ## What is on the discs
 
@@ -89,6 +118,8 @@ those are **not decoded**, so you get the raw samples at their recorded rate,
 once through, not the cues as heard in game.
 
 ## Still open
+
+What is not done or not checked yet:
 
 * Which stream plays where (the scripts' code is not decoded, so the calls
   that start a stream have not been read).

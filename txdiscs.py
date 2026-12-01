@@ -249,6 +249,13 @@ def retail_id(iso: str) -> str:
     return _id_of(pair(iso))
 
 
+def own_id(iso: str) -> str:
+    """The retail id ONE image has on its own (what ``retail_id`` gives for a disc
+    found alone), whatever disc lies next to it: what ``txproject.RETAIL_IMAGES``
+    is keyed by."""
+    return _id_of([str(Path(iso).expanduser().resolve())])
+
+
 def lone_ids(iso: str) -> List[str]:
     """For a set of two discs: the retail id each disc has when it is opened
     ALONE (a project made while only that disc was found carries it). Empty for

@@ -1,5 +1,27 @@
 # Translating Xenosaga Episode III
 
+This page explains how to translate the game's text with the command line,
+and the rules the kit follows when it writes your translation back. If you
+would rather click than type commands, use the translation editor: start
+with the step-by-step [beginner's guide](TRANSLATING-GUIDE.md).
+
+## In short
+
+* The kit writes all the game's text (dialogue, menus, subtitles, battle and
+  database text) into plain text files.
+* You edit those files in any text editor, keeping the game's little codes
+  such as `<f>` or `[Speaker]` where they are.
+* The kit checks every line, then writes your translation into **copies**
+  of both discs. Your original disc images (copies of your game discs as
+  one file each) are only read.
+* A line may be longer than the original. Pass `--grow` and the kit makes
+  room.
+* Every character you type must exist in the game's font. For other
+  alphabets, see [SCRIPTS.md](SCRIPTS.md).
+* A same-size menu edit and a longer synopsis have been seen working in
+  PCSX2 (the PS2 emulator). Many other cases have only been checked by the
+  kit's own tests; see [What has been tested](#what-has-been-tested).
+
 This kit exports the game's text to plain UTF-8 files. You edit them in any
 text editor, then write them back into **copies** of your discs. The original
 images are never written.
@@ -12,7 +34,9 @@ prototype, and the Japanese retail discs (SLPS_256.40 / SLPS_256.41).
 > by type and by speaker, checks each translation as you type, draws it in
 > the game's font and builds both discs with one button. It uses the rules on
 > this page; a project made there and a tree made here are two ways into the
-> same writer. See [TRANSLATION-EDITOR.md](TRANSLATION-EDITOR.md).
+> same writer. Start with the step-by-step
+> [beginner's guide](TRANSLATING-GUIDE.md); the reference is
+> [TRANSLATION-EDITOR.md](TRANSLATION-EDITOR.md).
 
 > **Partly checked in the game (2026-11-20).** USA Disc 1 copies written by
 > `text-import` booted in PCSX2 2.9.175 and showed the edits: a same-size
@@ -23,6 +47,12 @@ prototype, and the Japanese retail discs (SLPS_256.40 / SLPS_256.41).
 > `batdat.bin`, the mnu databases and grown `.sb` files have not been booted.
 
 ## The workflow
+
+Three steps: export, edit, import. The first command writes the text of
+both discs into one folder, `text/`. You edit the `.txt` files there. The
+last command checks your edits and writes patched copies into `patched/`.
+In the app, the same two commands are the **text-export** and
+**text-import** cards in the **Text & translation** section.
 
 ```sh
 # 1. export Disc 1 and Disc 2 together into ONE tree
@@ -41,7 +71,8 @@ The tree mirrors the in-game paths, for example
 `text/cf/us/1210.sb.txt`, `text/mnu/us/menutext.txd.txt` and
 `text/mov/us/s000300.txt.txt`.
 
-Files in chain 0 (the X3.00 family) are the same on both discs, so they
+Files in chain 0 (the X3.00 family, one of the three groups of files the
+game keeps on its discs) are the same on both discs, so they
 appear in the tree once. On import they are written to **both** discs, at the
 same place, so X3.00 stays identical on the pair. Files in a story chain go
 only to the disc that holds them: chain 1 to Disc 1, chain 2 to Disc 2. If you
@@ -52,6 +83,9 @@ When no file has changed, `text-import` writes nothing and says
 `no object changed: nothing written`.
 
 ## What is in the tree
+
+The text comes from six kinds of game file. Most become files of numbered
+blocks; subtitles become one plain text file each.
 
 | kind | on the disc (xx = `us` or `jp`) | form |
 |---|---|---|
@@ -138,6 +172,9 @@ A whole file is the disc file's text, comment lines (`;`) included.
 
 ## Region rules
 
+The USA and Japanese discs read text differently, so what you may type
+depends on which discs you translate.
+
 The build profile (`region.py`) decides the language folder and how bytes
 become characters. Nothing is guessed per string on the Japanese build.
 
@@ -214,6 +251,9 @@ any known build, so text-import refuses it.
 
 ## Budgets and growth
 
+How long a translation can be, and what the kit does when a file gets
+bigger.
+
 **The loader has no cap of its own, and which buffer each text file gets is
 traced for one file only.** `FUN_00188618` (USA) reads a file at the size
 the disc's index gives, rounded up to 2,048, into the buffer its caller
@@ -268,6 +308,9 @@ These limits are always enforced, `--grow` or not:
 
 ## Refusals
 
+The kit stops, and writes nothing, when something would break the disc.
+These are the cases.
+
 Nothing is written unless every file passes. These are refused:
 
 - a disc of an unknown build;
@@ -289,6 +332,9 @@ A tree file that is byte for byte as exported is skipped, so `--rebase` never
 re-applies untouched files.
 
 ## Japanese ↔ English side by side
+
+If you translate from the Japanese, this writes each Japanese line next to
+its English one.
 
 ```sh
 python cli.py align-export --jp JP1.iso --jp JP2.iso --us D1.iso --us D2.iso --out align/
@@ -318,6 +364,9 @@ How each kind is paired:
 - Not paired: the mnu .bin databases, Message.Dat and batdat.bin.
 
 ## What has been tested
+
+What was checked by the kit's own tests, what was seen in the running
+game, and what has not been tried yet.
 
 All of these tests ran on APFS clones of the real images, and every clone was
 deleted afterwards.
@@ -357,10 +406,15 @@ re-encode, gives byte-identical files:
   - half-width kana on JP;
   - a `mono` JP subtitle.
 
-**Not tested in the game:**
+**Seen in the game since** (USA Disc 1, PCSX2): a same-size `menutext.txd`
+edit and a `synopsis.txd` grown with `--grow` (the box at the top of this
+page), and builds from the editor in several languages
+([LANGKIT.md](LANGKIT.md)).
 
-- any edited line;
-- the grown or relocated files;
+**Not booted yet:**
+
+- Disc 2 and the Japanese discs;
+- a relocated (appended) subtitle or script file;
 - the Disc 1 padding rule;
 - growth of a .sb pool beyond its retail size;
 - the subtitle packer's size rule (not ported);

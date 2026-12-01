@@ -1,7 +1,17 @@
 # The translation editor
 
-*The command-line way (export a text tree, edit the files, import) is in
-[TRANSLATING.md](TRANSLATING.md). This page is the editor's reference.*
+**What this page is.** The translation editor is a page that opens in your
+web browser and lets you translate Xenosaga III line by line, then builds
+patched copies of both game discs with your text in them. This page is its
+full reference: every button, every check the editor runs, and why. You do
+not need to read it to start translating; the beginner's guide covers the
+everyday steps. Come here when you want to know exactly what the editor
+does.
+
+*New to this? Start with the step-by-step
+[beginner's guide](TRANSLATING-GUIDE.md). The command-line way (export a
+text tree, edit the files, import) is in [TRANSLATING.md](TRANSLATING.md).
+This page is the editor's reference.*
 
 One page in the app that lists every string of Xenosaga Episode III a
 translator might want to change, sorted by what it is: voiced scene dialogue,
@@ -41,7 +51,8 @@ under it: the kit's text pipeline (`textpack`, `textcodec`, `langpack`,
   `Xenosaga-III-Translation-Editor`: the editor opens in your browser, with
   nothing else installed and no extractor cards (the extractor kit is a
   separate download). It carries everything a Build needs: the kit's text
-  pipeline, the CLI it builds with, DejaVu Sans, HarfBuzz.
+  pipeline, the CLI it builds with, DejaVu Sans, HarfBuzz (the library that
+shapes joined scripts).
 * **From a source checkout:** double-click `translate.bat` (Windows),
   `translate.command` (macOS) or `translate.sh` (Linux), or run
   `python gui.py --editor`. In the extractor's app bundle it is the second
@@ -53,7 +64,8 @@ under it: the kit's text pipeline (`textpack`, `textcodec`, `langpack`,
   SLUS-21389) whenever it is free, because the browser keeps what the page
   remembers (disc, project, switches) per address: a new port on every
   launch would look like a first start each time. `PORT=N` or `--port N`
-  pins another one.
+  pins another one. When no port at all is free, the kit says so and stops;
+  it does not open `localhost:0`.
 * **Terminal only:**
   `python cli.py tx-catalog --iso DISC1.iso --out catalog.json` writes the
   same list of strings as JSON;
@@ -61,14 +73,18 @@ under it: the kit's text pipeline (`textpack`, `textcodec`, `langpack`,
   is what the Build button runs.
 
 The first time a disc set is opened the editor reads every text object of
-both discs and the code of every scene script (about half a minute; a minute
-for the Japanese discs). After that the list comes from a cache (two
-seconds); see [The cache](#the-cache) for where it is and how to clear it.
+both discs and the code of every scene script. That takes about half a
+minute, a little longer for the Japanese discs (33 s and 38 s measured on
+2026-11-28). The page says so and counts the seconds. After that the list
+comes from a cache (a few seconds); see [The cache](#the-cache) for where it
+is and how to clear it. The **Guide** link in the header opens the
+beginner's guide (`docs/TRANSLATING-GUIDE.md`) in a new tab.
 
 ## Two discs, one project
 
 Episode III is two discs. Almost all of its text is in the X3.00 family
-(chain 0), which is the same bytes on both discs; each disc then has its own
+(chain 0, one of the three groups of files on the discs), which is the
+same bytes on both discs; each disc then has its own
 movie subtitles (chain 1 on Disc 1, chain 2 on Disc 2).
 
 You give the editor **one** image, either disc. It finds the other one by
@@ -95,7 +111,27 @@ The page shows four numbered steps across the top; the one to do next is lit.
 1. **Disc.** *Choose disc…* and pick an untouched image, Disc 1 or Disc 2.
    The picker lists the Episode III images it finds nearby, the untouched
    ones first (marked ✓). Not a patched copy: every build starts again from
-   retail, and the row ids are retail paths and keys.
+   retail, and the row ids are retail paths and keys. Click a disc, then
+   **Select**; a double-click opens it at once.
+   * **Only a disc whose whole image is the retail one gets the ✓.** The
+     retail id covers each disc's executable and indexes, so a copy with a
+     texture or other same-size change inside a file keeps it. The editor
+     therefore reads each such image once and compares its size and CRC-32 (a
+     fingerprint of the file's bytes) with the retail disc (`txproject.RETAIL_IMAGES`: the four retail
+     images, as Redump lists them). While that read runs the disc is listed
+     as *checking…*; a copy that differs is listed with the changed copies
+     as a *texture/data-modded copy*; an image that cannot be read is
+     listed as *could not be checked*. The reads run one at a time, the
+     disc you chose first, and each answer is kept in the cache folder
+     (`image-check-v1.json`), so an image is read once. The May 2006
+     prototype has no retail record and is listed with the copies, as
+     before. The check is per image: a build from a pair whose other disc
+     is a modded copy says so in its log (below).
+   * The tag after each name says which disc it is (*USA Disc 1*, *Japan
+     Disc 2*…), whatever the file is called. A long name is shortened, the
+     tag is not.
+   * Until a project exists the header says *no project yet (step 2)*; it
+     names a language only once you have chosen one.
 2. **Language setup & project.** **New** opens the Language setup: search
    the 382 languages or choose *My language isn't listed* and paste a
    sample sentence. Each language says what it needs **on the disc you
@@ -118,9 +154,13 @@ The page shows four numbered steps across the top; the one to do next is lit.
      Chinese, Japanese on the USA discs… Every letter is drawn from the
      font, so which font is your choice.
    When you choose a font, the installed fonts that draw every letter are
-   listed and the best one is picked; *Try it* draws a sentence with the
-   game's font as it will look after Build (about 2 seconds the first time
-   for a new set of letters, 10 on the Japanese discs). *Next* asks where
+   listed and the best one is picked. A font counts as named after a
+   language or script only by whole words of its name (Noto Sans Cherokee
+   for Cherokee; "Palatino" is not named after "Latin"). *Try it* draws a
+   sentence with the game's font as it will look after Build (about 2
+   seconds the first time for a new set of letters, 10 on the Japanese
+   discs); until the first picture comes the box says that it is drawing.
+   *Next* asks where
    the project file goes. The project is a small JSON file holding only what
    you typed:
    `{"format": 1, "language": "es", "retail_id": "...", "translations": {id: {"text", "state"}}}`.
@@ -159,6 +199,44 @@ describes them. What changed here (2026-11-26):
   Export refuses a project made for another disc set.
 * **New → Next → Back → Cancel** puts the open project's language back.
 
+What changed on 2026-11-28 (fixes first made in the Episode II editor):
+
+* **Lines typed before a project exists** are kept in the page. Leaving or
+  reloading the page asks first. When a project is opened, they go into it;
+  a line the project already translates differently is replaced only if you
+  say so (*Use what I typed* / *Keep the project's*). They stay with the
+  disc set they were typed on: opening another set puts them aside, opening
+  the first set again brings them back, and a project of another set never
+  gets them.
+* **A project made for another disc set is read-only** while that other set
+  is open: a dialog says which discs the project is for and which are open
+  (*USA Disc 1 + Disc 2*, *Japan Disc 1 alone*…), the translation box does
+  not take typing, nothing is saved, and the server refuses such a save
+  from any caller (409). Open or make a project for the open discs, or
+  choose the discs the project was made for. A project made while only one
+  disc of the open set was found is not read-only: the banner still offers
+  *Use both discs*.
+* **Saving does not need the disc.** When the disc image a page has open is
+  gone (a drive unplugged, the file moved), the project still saves and its
+  backups still work; every other request about that disc is refused with
+  "no such disc image".
+* **TSV.** Export writes a fourth column, `state` (done or draft). On
+  import a line with the same text as in the project keeps its state, a
+  line whose text differs becomes a draft, and a line new to the project
+  takes its state column (a draft when there is none). A file with three
+  columns still imports, and rows pasted without the header line keep a
+  last cell that says done or draft as the state.
+* **Translation memory** does not copy a choice whose number of lines is
+  not the number of options; the line under the box says so.
+* **Simple mode** leaves out of the tree the categories and groups with
+  nothing to translate (debug prints, script identifiers, the keyword rows,
+  which follow their lines). Advanced shows the locked ones, Advanced with
+  *Show hidden lines* all of them.
+* **Click a code chip** in the original to put that code into your
+  translation at the cursor (codes such as `⟦0C⟧` cannot be typed). With a
+  Japanese source the chips of the English line are the ones to click: the
+  checks compare with that line.
+
 ## What is listed
 
 Counts are for the USA Disc 1 + 2 set: 104,003 rows from 919 text objects,
@@ -184,6 +262,43 @@ Counts are for the USA Disc 1 + 2 set: 104,003 rows from 919 text objects,
 | Database, items & battle | Database & menu tables | 3,826 | 3,786 | `mnu\us\DBC.bin`, `DBC2.bin`, `MVtext.bin`, `SegmentFileData.bin`, `njBtlText.bin`, `njDBcommon.bin`, `njDataText.bin` |
 | Database, items & battle | Battle names & descriptions | 2,484 | 2,595 | `bat\us\batdat.bin` (20 tables) |
 | Mini-game | HaKox mini-game | 930 | 870 | `mg1\us\Message.Dat` |
+
+**Start of the game** (`txscreens.py`). The By type view starts with the
+first screens a player meets, in play order. Each screen has its own
+done/total count, and each row on one shows a *Screen* line.
+
+| screen | rows (USA) | from |
+|---|---|---|
+| Power on → memory card and controller messages | 10, none seen | `devchk.txd` |
+| Title screen | none: its words are pictures | `titleobj.xtx`, `title1.png` |
+| New Game → Episode II clear data check | 17 seen, 6 more | `menutext.txd` |
+| Settings | 15 seen | `menutext.txd` |
+| Settings → Display Adjustment | 5 seen, 1 more | `menutext.txd` |
+| Finish Settings | 6 seen | `menutext.txd` |
+| Opening scene | 15 seen, 1 more | `evt\us\s000100.txt`, `menutext.txd` 0344, the voiced lines of `cf\us\8000.sb` |
+| Continue → Load | 16 seen, 11 more | `menutext.txd` |
+| Data → Load | 19 seen, 1 more | `menutext.txd` |
+
+"Seen" rows were read off the screen in PCSX2 on a marked build of USA
+Disc 1 (each candidate row carried its own number; 2026-11-28). "More"
+rows belong to the same screen but the walk did not show them: other
+answers, card errors. A row on several screens (Yes, No, OK) is listed
+under each. The Japan discs keep the same files and row numbers under
+`jp`; that mapping was read side by side, not booted. A screen is left
+out of a catalog that lacks one of its seen rows.
+
+The last node, *Not in this editor*, lists the words on these screens
+that are pictures: NEW GAME, CONTINUE, DATA and DISC 1
+(`mnu\us\titleobj.xtx`) and the logo with the copyright line
+(`mnu\us\title1.png`). `image-export` and `image-import` can redraw
+them; that was checked on disc copies, not in the game.
+
+Episode II's editor also warns about a small header font that has Latin
+letters and digits only. Nothing like it is known here, so there is no
+such warning: in a French build the Settings title drew `é` and a row
+label drew the added `Œ` (PCSX2, 2026-11-28). The small capital labels of
+the Load screen (SELECT, NO DATA, TIME) are rows too (their marks showed);
+they were not tried with new letters.
 
 ### Scene scripts: sorted by what the code does
 
@@ -284,6 +399,20 @@ the box.
 * **Warnings:** tags, `$` commands, backslash codes or `%` placeholders that
   differ from the original; a dialogue line that lost its `[Speaker]`; a
   missing `<lN>`; a line wider than its box (below).
+* **Lines with letters drawn from a font are measured too.** Each such
+  letter counts as an `m` (a wide East Asian letter as a `W`, a combining
+  mark as nothing). For a language that lacks a few letters (French `œ`,
+  German `„ “`, Polish `ł`) the line gets its width, the over-guide warning
+  and *Wrap to fit* like any other. For a whole new script the number is an
+  estimate: it is shown as "about N px wide (estimate)", is orange at most
+  and never gives the over-guide warning; *Wrap to fit* is offered for
+  left-to-right scripts, and the preview shows the real width.
+* **Notes (grey, not counted as warnings):** "N new letter(s): the byte
+  count is an estimate until the build places them", which every line of a
+  new script has.
+* **A broken language setup** (a target the server cannot resolve) is
+  reported on each line as "the project's language setup is not valid"; the
+  line is not checked as if the language were built in.
 * **Each check is for the disc of its own request.** The page sends the disc
   with every request and the server answers in a scope of that disc
   (`txcodec.disc`, a context variable: per thread). Two tabs on different
@@ -303,7 +432,8 @@ constant that differs is a vertical offset of the choice window, 20.0 against
 | a message window's width | its widest line + 43 px | `FUN_00268938` measures each line (lines end only at the two characters `\n`, `FUN_00272fd8`) with the printer's own width function (`FUN_00268a28` → `FUN_00272680` → `FUN_001828a0`). `FUN_0026a878`: width = widest + 2 × 16 (the pad byte at window +0xA8), + 11 when flag 0x100 is set; `FUN_0026cc68` sets 0x108 for `talk.Msg`, `Think`, `Sys` and `EvtMsg` |
 | wrapping by the game | none | the page is drawn as copied (`FUN_0026ae60` → `FUN_001826e0`); the window grows instead |
 | the screen | 512 × 448 | `FUN_0026a370` skips a window outside 0…512 × 0…448; `FUN_0026e0f0` centres a window on x = 256 |
-| **width guide**, event lines, field boxes, narration, system messages | **469 px** | 512 − 43: the widest line whose window is no wider than the screen |
+| **width guide**, field boxes, narration, system messages (and the window of an event line) | **469 px** | 512 − 43: the widest line whose window is no wider than the screen |
+| **width guide**, voiced scene lines beside a portrait | **344 px**, for a speaker whose original lines in the scene all keep to it; a speaker with a wider original line there is shown without a portrait and keeps 469 px | measured on the original text, not traced in code; seen in PCSX2 2026-11-28 |
 | **width guide**, choices | **480 px** | `FUN_0026d0e8` → `FUN_0026ea28`: widest option + 32, centred on 256 |
 | **width guide**, townspeople | **426 px** as the editor measures | `FUN_0026c788` sets flags 1 and 4, not 0x100: widest + 32. `FUN_00272680` gives a flag-1 window a prefix with zoom 18 where the others have 16, so the line may be 480 px at zoom 18, which is 480 × 16 / 18 = 426 at the zoom-16 width the editor shows |
 | a window's height | lines × 27 + 12 (16, and + 25 for the name, in a balloon); 3 lines when a field box has no `<lN>` | `FUN_0026a878` |
@@ -383,7 +513,11 @@ the previous one added. The first check after opening the discs reads them
    failure here writes nothing;
 6. writes everything into copies of both discs with `patch.patch_copy`
    (APFS clone or reflink where the file system has one, to a `.partial`
-   name, each written byte verified, then renamed);
+   name, each written byte verified, then renamed). On Windows a file that
+   another program has open (an emulator) cannot be replaced: the rename is
+   tried once more after a second, and if it still fails the finished,
+   verified image is kept as `<name>.partial` and the message says to close
+   that program and build again, or to rename the file;
 7. reads the copies again: every changed object must hold the planned
    bytes, every other text object and both fonts must still be the retail
    bytes, every keyword must be the `<k…>` word of its line, no drawn script
@@ -393,6 +527,16 @@ the previous one added. The first check after opening the discs reads them
 The output is a folder (`OUT/<each source image's name>`), or one `.iso`
 when the set is a single disc. An output that exists is refused unless
 *replace if it exists* is ticked.
+
+While it runs, a build holds `OUT.lock` next to the output. A lock whose
+process has ended is taken over (on Windows the process is looked up, not
+signalled); when the system cannot say, a lock older than six hours is
+taken over, so a lock left by a crash does not block builds for ever.
+
+Before it writes, the build also says in its log when one of the images is
+a changed copy with retail ids (the whole-image check of step 1; the answer
+comes from the cache, or the image is read once, which the log announces).
+It is a note, not a refusal: the output keeps those other changes.
 
 **Growth.** Translations get longer. The loader itself has no cap (it reads
 what the index says into its caller's buffer), and which buffer each text
@@ -415,6 +559,17 @@ A language of the Latin script that lacks a few letters on the open disc
 3. otherwise the best installed face that has every one of them (plain, common
    sans families first, in a fixed order; the check is exact). The log then
    names the file and says another machine may pick another.
+
+**Their size.** Added Latin letters are drawn to sit like the disc's own
+(`txtarget.latin_fit`): the build reads the rows the game font's `x` takes
+(USA: rows 11-18; Japan: rows 8-17) and the x-height of the font file, and
+draws the letters with that x-height on that baseline. With the kit's DejaVu
+Sans that is 15.5 px on row 19 on the USA discs and 19.25 px on row 18 on
+the Japan discs. (Until 2026-11-28 they were drawn at 20 px on row 17, the
+size for a whole new alphabet, and an added `œ` stood 3 px taller and 2 px
+higher than its neighbours.) A project that names `px` or `baseline` in its
+target keeps its own. Seen in PCSX2 on 2026-11-28: `Œuvre sonore` as a
+Settings row and `sœur, cœur, œil, bœuf, L'Haÿ` in a help line.
 
 The needed letters are the ones the language lacks on this disc plus any
 other letter of the project the disc cannot draw. Only those get a font
@@ -507,17 +662,139 @@ The editor's read-back of such a build compares every written object byte
 for byte and checks the copies' executables. It doesn't parse them again,
 because its readers know only the retail gate.
 
+### Joining letters
+
+**What the game draws.** The printer (`FUN_00184b30`) asks `FUN_00185770`
+for a proportional letter's metric pair and passes the result to the draw
+call `FUN_00184188`. That call shows the letter's image from column
+left - 1 to column right + 1, placed at the pen, and moves the pen by the
+same width, right - left + 3. A fixed-width cell is shown from column 0 to
+column 18 and moves the pen 19. `$xx7` adds to the pen step only. The width
+function (`FUN_001828a0`) calls the same `FUN_00185770`. So each letter is
+drawn inside its own advance, and whatever its image holds outside those
+columns is not shown.
+
+A retail letter has its ink at left..right. That leaves one blank column on
+each side: 2 px between any two letters. For Latin that is the letter
+spacing. For Arabic, N'Ko or the Devanagari headline it is a gap in every
+join.
+
+**What the build does.** For a joining script the scan asks the font which
+sides of each glyph join. Two neighbours join when, on one pixel row, the
+left glyph's ink reaches the pen line between them and the right glyph's ink
+starts there. On such a side the glyph's ink is put on the drawn edge column
+and the advance is one column less. Every other side keeps its blank column.
+So joined letters meet, and alef, dal, reh, waw, the comma and the full stop
+stand 1 px or 2 px from their neighbours.
+
+* The answer comes from the font alone. A font may draw two forms with one
+  glyph: Arial draws final reh, dal and waw with the isolated glyph, and
+  medial beh, meem and hah with the initial one. And a headline letter joins
+  on its left only when it is not first in its word. So each cluster is also
+  shaped between two letters of the script that join on both sides, after
+  one, and before one (`langpack.JOIN_PARTNER`). A glyph gets every side the
+  font can join it on. The preview of one line then spaces it exactly as a
+  build of the whole project does.
+* A glyph the font uses for two forms joins on the sides of both. Arial's reh
+  joins on its right even where it stands alone; the blank column of its
+  neighbour still keeps the two 1 px apart.
+* A proportional image holds 18 columns of ink, 19 with one joining side and
+  20 with two.
+* A cluster wider than a cell is cut into strips. The strips of one cluster
+  are placed by their cut columns and abut.
+* A letter placed in a fixed-width kanji cell (see *Spacing in fixed-width
+  cells* above) gets the same sides: its ink starts at the pen on a joining
+  left side, and `$xx7` gives the same advance. A wide cell shows 19 columns.
+  Ink of 19 px that joins only on its right starts at the pen with no blank
+  column before it, and the 20th column of a 20 px ligature is not drawn.
+* Hand-drawn cells (`lang scan --cells`): Arabic sides come from the
+  presentation forms; cells of other scripts join on both sides.
+
+**The setting.** It is the target's `"tight"`. It is on by default for
+Arabic, Syriac, N'Ko, Adlam, Mandaic, Hanifi Rohingya, Mongolian, Devanagari,
+Bengali and Gurmukhi (`txtarget.TIGHT_SCRIPTS`, the same list as the
+Episode II kit). In Language setup, with Advanced on, the checkbox *letters
+touch (joining scripts)* shows it and changes it; the project file keeps
+`"tight": true` or `false` only when it differs from the default. The scan
+(all three stages: as is, with the kanji rows, with the unused accented
+cells), the preview and the build read the same value. On the command line
+it is `lang scan --tight`. The build log says how many glyphs join on both
+sides, on one side and on neither.
+
+**Other scripts, and tight off.** They keep the font's own spacing. The
+metric pair is set to the glyph's advance box, columns 1 to advance of its
+image, so the glyph's origin sits on the pen and the pen moves by the font's
+advance. Ink that hangs outside the box widens the drawn columns to hold it.
+Until 2026-11-28 the pair was one column to the left of that, so the game
+did not draw the last column of each box, and the two strips of a wide
+letter (Ш, Ж, Щ, Ю at 20 px) lost a column between them. That is worked out
+from the draw call; the 2026-11-21 Arabic capture shows the same missing
+column at each join. A glyph set made before that date keeps its pairs when
+it is extended.
+
+**The preview.** *Try it* and the row preview draw each letter's image only
+between the columns the game shows. A font built by the editor and its
+preview give the same picture, and so does the game.
+
+Checked on 2026-11-28 (PCSX2 2.9.175, USA Disc 1, New Game; each disc built
+by the editor's own build):
+
+* Arabic (Arial): the Settings screen (heading, four rows, the help line,
+  *Finish Settings*), the opening caption and the first dialogue box. Every
+  join is continuous. Alef, dal, reh, waw, hamza, the comma and the full
+  stop keep their gap.
+* N'Ko (Noto Sans NKo): the same three places, with the Arabic comma and
+  question mark that N'Ko writes with, drawn from the N'Ko font.
+* Arabic with every letter of the dialogue line forced into fixed-width
+  cells (126 other new letters took the proportional cells): the line in the
+  game is the same picture as the proportional one. In seven captured
+  frames no pixel of the text differs from the proportional capture by more
+  than a tenth of full brightness.
+* Russian (Arial, font spacing): Settings, caption and dialogue. Ш, Ж, Щ
+  and Ю, each drawn as two strips, are whole.
+
+![The same Arabic line in the first dialogue box: the 2026-11-21 build above, with a gap at every join, and the 2026-11-28 build below, joined](images/editor/xs3-ingame-editor-arabic-join-before-after.png)
+
+Whole frames: [Arabic dialogue](images/editor/xs3-ingame-editor-arabic-joined-dialogue.jpg),
+[Arabic Settings](images/editor/xs3-ingame-editor-arabic-joined-settings.jpg),
+[N'Ko dialogue](images/editor/xs3-ingame-editor-nko-dialogue.jpg).
+
+For the Arabic, N'Ko and Russian builds, every translated row read back
+from the built disc (14, 8 and 9 rows) draws the same picture three ways:
+the kit's render of the disc's own font, a second render written for this
+check from the decompiled draw call alone, and the editor's preview of that
+row. For the forced-wide build the dialogue line was compared the same way.
+
+Not seen in the game: Devanagari, Bengali, Gurmukhi, Syriac, Adlam, Mandaic,
+Hanifi Rohingya and Mongolian with the setting on; a 19 or 20 px glyph whose
+ink sits on image column 0 or 19; tight off for Arabic; any of this on a
+Japan disc. For those eight scripts one check was run by hand with an
+installed font: three of the script's partner letters in a row join as
+final, medial and initial. A Hindi line (Kohinoor) renders with its headline
+unbroken. The kit's self-test covers Arabic, N'Ko and Devanagari.
+
+Limits:
+
+* Menu rows are drawn from the left edge of their box in right-to-left
+  builds too. Two rows of `menutext.txd` start with `$rx-32;` (0025 *Normal
+  Mode*, 0026 *Auto Mode*): a fixed shift to the left, kept as typed.
+* In the opening caption (`evt/us/s000100.txt`) a full stop that is the
+  first character of the drawn line did not appear, in the Arabic and in the
+  N'Ko build. A right-to-left sentence that ends with a full stop puts it
+  there. The same line in the dialogue box shows it. The cause has not been
+  read from the code.
+
 ## The cache
 
-Reading every string of a disc set takes about half a minute (a minute on
-the Japanese discs), because the scripts' code is disassembled; pairing the
+Reading every string of a disc set takes about half a minute (a little
+longer on the Japanese discs), because the scripts' code is disassembled; pairing the
 Japanese text takes about as long. Both results are kept between runs by
 `txcache.py`:
 
 | | |
 |---|---|
 | where | the `xs3-txeditor` sub-folder of `$XS3_TX_CACHE` when that is set; else `~/Library/Caches/xs3-txeditor` (macOS), `%LOCALAPPDATA%\xs3-txeditor\Cache` (Windows), `$XDG_CACHE_HOME/xs3-txeditor` or `~/.cache/xs3-txeditor` (elsewhere). Never inside the kit's folder (such a setting is refused) and never in a folder that holds one of the disc images being read (nothing is then stored) |
-| what | `catalog-<retail id>-<code stamp>.json.gz` per disc set (about 3 MB; it was 43 MB uncompressed), `source-<key>.json.gz` per pairing, `fonts-v1.json` (the installed-font index) |
+| what | `catalog-<retail id>-<code stamp>.json.gz` per disc set (about 3 MB; it was 43 MB uncompressed), `source-<key>.json.gz` per pairing, `fonts-v1.json` (the installed-font index), `image-check-v1.json` (which images were compared with the retail discs, per path, size, time and inode) |
 | which disc | an entry is named by the retail id (a hash over each disc's boot executable and every index) and by a hash of the code that made it, and repeats both inside; a different disc set, a patched copy or another version of the kit never reads it. A truncated or foreign file is a miss and is removed |
 | how much | pruned after every write: entries made by another version of the code, then anything unused for 60 days, then the least recently used, down to 6 disc sets, 6 pairings and 300 MB |
 | what is deleted | only files with those names; other files in the folder are never touched, and no folder is removed unless empty |
@@ -558,10 +835,10 @@ Game-independent, taken from the Episode I kit:
 | module | state |
 |---|---|
 | `txbackup.py`, `txlangs.py` | identical files |
-| `txproject.py` | identical except `retail_id` (the disc set's executables and X3.x0 indexes, through `txdiscs`) |
+| `txproject.py` | identical except `retail_id` (the disc set's executables and X3.x0 indexes, through `txdiscs`) and, since 2026-11-28, the TSV `state` column and `image_check` (below) |
 | `txcatalog.py` | identical except the family list, the cache (through `txcache`), the `use` column and one note line |
 | `txserver.py` | identical except: the sample catalog, the family names, disc detection through `txdiscs`, four hooks into `txcodec` (active disc, line splitting, drawing), messages, and the disc half of the self-test |
-| `txeditor_page.py` | identical except 51 strings: the title, the sidebar sections, the highlighted codes, `ja-jp` for the Japanese source, the output folder, wording |
+| `txeditor_page.py` | identical except 51 strings (the title, the sidebar sections, the highlighted codes, `ja-jp` for the Japanese source, the output folder, wording) and, since 2026-11-28, the fixes taken from the Episode II page (below) |
 | `txtarget.py` | the language table, registry, `normalise_target`, `resolve_target`, `coverage` and the font index are the same code (10 small edits); the build half is new (`langpack`) |
 
 Episode III's own:
@@ -575,6 +852,7 @@ Episode III's own:
 | `txfam_sb.py`, `txfam_mnu.py`, `txfam_bat.py`, `txfam_sub.py` | the four families (thin) |
 | `txsource.py` | the Japanese original, on `align.py` |
 | `txspeakers.py`, `txspeakers.json` | Japanese speaker → USA speaker |
+| `txscreens.py` | the first screens of a new game in play order, with the rows seen on each (the *Start of the game* group) |
 | `txbuild.py` | the build, `tx-build` / `tx-catalog` / `tx-selftest`, the self-tests |
 
 A family returns its change set (`plan`) instead of patching an image
@@ -595,6 +873,21 @@ into the Episode I and II editors.** None is specific to this game:
 | `txcodec.py` (per game, but the same shape in each) | the open disc and the glyph-code permission are context variables (`disc`, `use_disc`, `set_active`, `glyph_codes`), no longer module globals; `control_errors` (the control-byte rule as a function, so a build can apply it) |
 | `txbuild.py` | the rules about the edits run on both build paths (`edit_errors`), the objects are checked before the write (`planned_errors`) and a missing row after it on both paths; two source images with one file name are refused, since the copies are named after them |
 | `txdiscs.py` | a remembered pair is checked against both images' size and time; a lone disc is looked for again after ten seconds; a second disc named by hand that is missing, or is the first, is an error |
+
+**2026-11-28, taken from the Episode II editor** (`txserver.py`,
+`txeditor_page.py`, `txproject.py`, `txbuild.py`, `txfam_core.py`, `patch.py`,
+`gui.py`, `txtarget.py`, `txcodec.py`, `txdiscs.py`, `txcache.py`): the
+measuring of lines with new letters (`check_one`, `_stand_in`,
+`txcodec.width_warning`), the whole-image check (`txproject.RETAIL_IMAGES`,
+`image_check`, keyed here by `txdiscs.own_id` because a retail id covers
+both discs; `txserver._classify_discs` and its one-at-a-time read queue),
+the read-only rule for a project of another set (`txserver._open_set`, the
+page's `projMismatch`), `_NO_DISC_NEEDED`, the TSV state column,
+`_named_after`, the lock and `.partial` rules of the build, the per-set read
+lock of `txfam_core.load_set` (a cold read no longer makes the lookups of a
+set already read wait), longest-prefix language codes (`pa-Arab-PK`), and
+the page's own self-test (`txeditor_page.selftest`: the script parses and
+its rules hold, run in node). The list is in UPDATES.md.
 
 Not ported: `pseudoloc.py` (it respells Episode I executable-string files
 for a pipeline test; Episode III has no such files), the battle-font target
@@ -666,6 +959,30 @@ picked up the neighbouring cells. The Japanese retail font keeps its kanji in
 rows 4-18 and columns 1-18. Han, kana and Hangul now default to px 17 on
 baseline 17 (`txtarget.RENDER`); rebuilt and booted 2026-11-27, the lines are
 gone.
+
+2026-11-28, after the fixes taken from the Episode II editor: `txserver
+selftest` (sample catalog, USA pair, Japan pair), `selftest-two`, `txproject
+selftest`, `txeditor_page selftest`, `gui --self-test`, `cli self-test` and
+`tx-selftest` pass with new checks for each fix. The CRC-32 and size of the
+four retail images were computed from the images and are the ones Redump
+lists. In Chrome, on the USA and Japan pairs: the picker (✓ only for the
+four retail images, two same-size translated copies listed as modded, the
+disc tag visible next to a shortened name), the first-read message with its
+seconds, a French line with `œ` measured, warned and wrapped, a Greek line
+with an estimated width, the grey new-letter note, translation memory and a
+two-option choice, a project of the other set opened read-only with its
+dialog, a project with a lone-disc id moved with *Use both discs*, lines
+typed before a project (put aside, brought back, asked about), the TSV
+import of one row with its state, and a code chip clicked into the box. The
+Windows rules (a held output, the lock of a process that has ended) were
+tested with stand-ins on macOS, not on Windows.
+
+2026-11-28, same route, four projects built by the editor: Arabic and N'Ko
+with joining letters closed (Settings screen, caption, first dialogue box),
+Arabic with the dialogue line forced into fixed-width cells, and Russian
+with the font's own spacing. What each showed, and what was compared, is
+under *Joining letters* above. The 2026-11-21 Arabic capture has a gap at
+every join; the 2026-11-28 one has none.
 
 Not tested: Disc 2 and the disc swap, the Japanese discs and the prototype in
 an emulator; Windows and Linux (the shared modules are the Episode I ones,

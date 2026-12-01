@@ -216,45 +216,198 @@ def arabic_forms(word: str) -> List[str]:
 
 # --- shaping back-ends ----------------------------------------------------------------
 
+# presentation form -> which logical neighbours it joins: 1 the next letter, 2 the previous one
+_FORM_JOINS: Dict[int, int] = {0x0640: 3}
+for _forms in _ARABIC.values():
+    if _forms[0] != 0x0640:
+        for _i, _cp in enumerate(_forms):
+            _FORM_JOINS[_cp] = (0, 2, 1, 3)[_i]
+for _iso, _fin in _LAM_ALEF.values():
+    _FORM_JOINS[_iso], _FORM_JOINS[_fin] = 0, 2
+
+LEFT, RIGHT = 1, 2      # shaper.joins bits: the glyph joins its visual neighbour on that side
+
+
+def _side_text(bits: int) -> str:
+    return glyphmod.sides_text(bits & LEFT, bits & RIGHT)
+
+
 class SimpleShaper:
     """Hand-drawn ``--cells`` sheets: one key per character (Arabic through the
-    presentation-form table). Not a fallback for a TrueType font."""
+    presentation-form table). Not a fallback for a TrueType font.
+
+    ``joins`` (with ``tight``): key -> LEFT | RIGHT, the visual sides where a
+    cell joins its neighbour, from the Arabic presentation forms (an initial
+    form joins on its left in a right-to-left word, a final form on its right).
+    A cell of any other script is taken as joining on both sides: there is no
+    font to ask."""
     name = "cells"
 
-    def __init__(self, rtl: bool):
+    def __init__(self, rtl: bool, tight: bool = False):
         self.rtl = rtl
         self.notdef: set = set()
+        self.tight = tight
+        self.joins: Dict[str, int] = {}
 
     def keys(self, word: str, rtl: bool) -> List[str]:
         if any(0x0600 <= ord(c) <= 0x06FF for c in word):
-            seq = [f"u:{f}" for f in arabic_forms(word)]
+            forms = arabic_forms(word)
+            seq = [f"u:{f}" for f in forms]
+            if self.tight:
+                nxt, prev = (LEFT, RIGHT) if rtl else (RIGHT, LEFT)
+                for f, k in zip(forms, seq):
+                    lg = _FORM_JOINS.get(ord(f), 0)        # logical: 1 next, 2 previous
+                    self.joins[k] = self.joins.get(k, 0) | (nxt if lg & 1 else 0) | (prev if lg & 2 else 0)
         else:
             seq = [f"u:{c}" for c in word if unicodedata.category(c) != "Mn"]
+            if self.tight:
+                for k in seq:
+                    self.joins[k] = LEFT | RIGHT
         return seq[::-1] if rtl else seq      # visual order, like HarfBuzz
 
     def glyph(self, key: str):
         return None
 
 
+JOIN_PX = 0.35          # both glyphs' ink within this many px of the pen boundary on one row = joined
+JOIN_STEP = 4           # rows sampled per pixel by HBShaper._touch
+# They join when they meet on this many sampled rows in a run (half a pixel of height). With
+# one row, two fonts (Geeza Pro, Damascus) called reh + waw joined: their tails cross the pen
+# line at a single height. Real joins meet on 5 to 9 rows (measured on ten fonts for the
+# Episode I kit, 2026-11-28).
+JOIN_ROWS = 3
+# A letter of each joining script that joins on both sides (a headline letter for the
+# Indic three). With ``tight`` every cluster of the text is also shaped between two of
+# them, after one and before one, so a glyph gets every side the font can join it on,
+# whatever else the scanned text holds (HBShaper.keys).
+JOIN_PARTNER = {"Arab": "\u0628", "Syrc": "\u0712", "Nkoo": "\u07de", "Adlm": "\U0001e922", "Mand": "\u0841",
+                "Rohg": "\U00010d01", "Mong": "\u1820", "Deva": "\u0928", "Beng": "\u09a8", "Guru": "\u0a28"}
+
+
+def _join_partner(script: Optional[str], piece: str) -> Optional[str]:
+    """The JOIN_PARTNER letter for a cluster: of the shaper's script when it has one,
+    else of the cluster's own script (lang-scan --tight run with no --script; the
+    editor always names the script). Same rule as the Episode II kit."""
+    if script:
+        return JOIN_PARTNER.get(script)
+    for ch in piece:
+        o = ord(ch)
+        for lo, hi, tag in _JOIN_RANGES:
+            if lo <= o <= hi:
+                return JOIN_PARTNER.get(tag)
+    return None
+
+
+_JOIN_RANGES = ((0x0600, 0x06FF, "Arab"), (0x0750, 0x077F, "Arab"), (0x08A0, 0x08FF, "Arab"),
+                (0xFB50, 0xFDFF, "Arab"), (0xFE70, 0xFEFF, "Arab"), (0x0700, 0x074F, "Syrc"),
+                (0x0860, 0x086F, "Syrc"), (0x07C0, 0x07FF, "Nkoo"), (0x0840, 0x085F, "Mand"),
+                (0x10D00, 0x10D3F, "Rohg"), (0x1E900, 0x1E95F, "Adlm"), (0x1800, 0x18AF, "Mong"),
+                (0x0900, 0x097F, "Deva"), (0xA8E0, 0xA8FF, "Deva"), (0x0980, 0x09FF, "Beng"),
+                (0x0A00, 0x0A7F, "Guru"))
+
+
 class HBShaper:
     """HarfBuzz shaping through glyphs.TTFRenderer; keys name glyph ids, or a
-    cluster of glyphs (base + marks, a conjunct) drawn into one cell."""
+    cluster of glyphs (base + marks, a conjunct) drawn into one cell.
+
+    With ``tight`` the shaper also records ``joins``: key -> LEFT | RIGHT, the
+    visual sides where the font itself joins a glyph to its neighbour in some
+    word. Two neighbours join when, on one row, the left glyph's ink reaches the
+    pen boundary between them and the right glyph's ink starts there (both within
+    ``JOIN_PX``). That is a joining stroke (Arabic, Syriac, N'Ko, Adlam, Mandaic,
+    Hanifi Rohingya, Mongolian) or a headline (Devanagari, Bengali, Gurmukhi). A
+    letter that does not join (alef, dal, reh, waw, the Arabic comma) has its
+    side bearing there, so that side keeps its gap. The strips of one cluster
+    join each other by construction. Same test as Episode II's kit, which checked
+    it against the fonts' own init/medi/fina forms on 2026-11-27 (Arial, Geeza
+    Pro, SF Arabic, Noto N'Ko, Syriac, Adlam, Mandaic, Hanifi Rohingya, Mongolian,
+    Kohinoor).
+
+    A font may draw two forms with one glyph (Arial: isolated and final reh,
+    initial and medial beh), and a headline letter joins on its left only when it
+    is not first in its word. So the sides of a glyph would depend on which words
+    the scan saw, and a preview of one line would space it differently from a
+    build of the whole project. To settle that, each cluster is also shaped
+    between two ``JOIN_PARTNER`` letters of the script, after one and before one:
+    the glyph gets the union of the sides the font joins it on, from the font
+    alone."""
     name = "harfbuzz"
 
     def __init__(self, renderer, script: Optional[str], language: Optional[str],
-                 max_cluster_px: int = 18):
+                 max_cluster_px: int = 18, tight: bool = False):
         self.r = renderer
         self.script = script
         self.language = language
         self.max_cluster = max_cluster_px
+        self.tight = tight
+        self.joins: Dict[str, int] = {}
+        self._rows: Dict[int, list] = {}
+        self._probed: set = set()
         self._parts: Dict[str, list] = {}
         self._adv: Dict[str, float] = {}
         self.notdef: set = set()
 
-    def keys(self, word: str, rtl: bool) -> List[str]:
+    def _row_extents(self, gid: int) -> list:
+        """(min x, max x) of the outline's crossings on each sampled row, font units
+        (None: no ink on that row). Rows run from 0.4 em below the baseline to
+        1.1 em above it, ``JOIN_STEP`` per pixel."""
+        got = self._rows.get(gid)
+        if got is not None:
+            return got
+        r = self.r
+        step = r.upem / (r.px * JOIN_STEP)
+        n = int(1.5 * r.px * JOIN_STEP) + 1
+        edges = []
+        for c in r.contours(gid):
+            for i in range(len(c)):
+                (x0, y0), (x1, y1) = c[i], c[(i + 1) % len(c)]
+                if y0 != y1:
+                    edges.append((x0, y0, x1, y1))
+        out = []
+        for k in range(n):
+            y = -0.4 * r.upem + (k + 0.5) * step
+            xs = [x0 + (y - y0) * (x1 - x0) / (y1 - y0) for x0, y0, x1, y1 in edges
+                  if (y0 <= y < y1) or (y1 <= y < y0)]
+            out.append((min(xs), max(xs)) if xs else None)
+        self._rows[gid] = out
+        return out
+
+    def _touch(self, a: list, b: list, boundary: float) -> bool:
+        """Do the glyphs ``a`` (left) and ``b`` (right), lists of (gid, x[, y]) in font
+        units, both reach the pen ``boundary`` between them on ``JOIN_ROWS`` sampled
+        rows in a run? A part's y is where the font put it (a mark raised or lowered
+        by GPOS): its rows are compared at the height they are drawn at."""
+        e = JOIN_PX / self.r.scale
+        step = self.r.upem / (self.r.px * JOIN_STEP)
+
+        def ext(parts):
+            rows = None
+            for part in parts:
+                gid, dx = part[0], part[1]
+                up = int(round((part[2] if len(part) > 2 else 0.0) / step))
+                ex = self._row_extents(gid)
+                if rows is None:
+                    rows = [None] * len(ex)
+                for k, v in enumerate(ex):
+                    if v is not None and 0 <= k + up < len(rows):
+                        lo, hi = v[0] + dx, v[1] + dx
+                        cur = rows[k + up]
+                        rows[k + up] = (lo, hi) if cur is None else (min(cur[0], lo), max(cur[1], hi))
+            return rows or []
+        run = 0
+        for va, vb in zip(ext(a), ext(b)):
+            if va is not None and vb is not None and va[1] >= boundary - e and vb[0] <= boundary + e:
+                run += 1
+                if run >= JOIN_ROWS:
+                    return True
+            else:
+                run = 0
+        return False
+
+    def keys(self, word: str, rtl: bool, _probe: bool = False) -> List[str]:
         r = self.r
         glyphs = r.shape(word, "rtl" if rtl else "ltr", self.script, self.language)
-        if any(g[0] == 0 for g in glyphs):
+        if any(g[0] == 0 for g in glyphs) and not _probe:
             self.notdef.add(word)
         groups: List[list] = []
         for g in glyphs:
@@ -263,22 +416,27 @@ class HBShaper:
             else:
                 groups.append([g])
         out = []
+        spans: List[Tuple[int, int]] = []      # per group: its first and last key in ``out``
+        placed: List[Tuple[list, float]] = []  # per group: [(gid, x)] and the pen at its start, font units
+        at = 0.0
         for grp in groups:
             pen = 0.0
             parts = []
             for gid, _, adv, xo, yo in grp:
                 parts.append((gid, (pen + xo) * r.scale, yo * r.scale))
                 pen += adv
+            placed.append(([(gid, at + dx / r.scale, dy / r.scale) for gid, dx, dy in parts], at))
+            at += pen
+            first = len(out)
             pen_px = pen * r.scale
             lo, hi = self._extent(parts)
             # one cell when the advance AND the ink fit a proportional image (origin at
             # column 1: ink from column 0 to 19)
             fits = pen_px <= self.max_cluster and lo >= -1.0 and hi <= 19.0
+            spec = ";".join(f"{gid}@{dx:.1f},{dy:.1f}" for gid, dx, dy in parts)
             if fits and len(grp) == 1:
                 out.append(f"g:{r.name}:{grp[0][0]}")
-                continue
-            spec = ";".join(f"{gid}@{dx:.1f},{dy:.1f}" for gid, dx, dy in parts)
-            if fits:
+            elif fits:
                 key = f"c:{r.name}:{spec}"
                 self._parts[key] = parts
                 self._adv[key] = pen_px
@@ -294,6 +452,26 @@ class HBShaper:
                     self._parts[key] = parts
                     self._adv[key] = STRIP if i < n - 1 else max(1, round(pen_px) - STRIP * (n - 1))
                     out.append(key)
+                    if self.tight:
+                        self.joins[key] = self.joins.get(key, 0) | (LEFT if i else 0) | (RIGHT if i < n - 1 else 0)
+            spans.append((first, len(out) - 1))
+        if self.tight:
+            for i in range(len(groups) - 1):
+                if self._touch(placed[i][0], placed[i + 1][0], placed[i + 1][1]):
+                    a, b = out[spans[i][1]], out[spans[i + 1][0]]
+                    self.joins[a] = self.joins.get(a, 0) | RIGHT
+                    self.joins[b] = self.joins.get(b, 0) | LEFT
+            if not _probe:
+                # each cluster's own characters between two partner letters, after one, before one
+                starts = sorted({grp[0][1] for grp in groups}) + [len(word)]
+                for a, b in zip(starts, starts[1:]):
+                    piece = word[a:b]
+                    if piece and (piece, rtl) not in self._probed:
+                        self._probed.add((piece, rtl))
+                        partner = _join_partner(self.script, piece)
+                        if partner and self.covers(partner):
+                            for ctx in (partner + piece + partner, partner + piece, piece + partner):
+                                self.keys(ctx, rtl, _probe=True)
         return out
 
     def _extent(self, parts) -> Tuple[float, float]:
@@ -340,7 +518,10 @@ class HBShaper:
                     if (x < 1 and i > 0) or (x >= 1 + STRIP and i < n - 1):
                         row[x] = 0
             adv = self._adv.get(key) or (STRIP if i < n - 1 else None)
-            return Glyph(key, bm, adv)
+            g = Glyph(key, bm, adv)
+            if self.tight:                 # the strips of one cluster abut on their cut columns
+                g.cut = (1 if i > 0 else None, STRIP if i < n - 1 else None)
+            return g
         if kind == "c":
             parts = self._parts.get(key)
             if parts is None:
@@ -476,6 +657,14 @@ class MultiShaper:
         self.shapers = shapers
         self.notdef: set = set()
 
+    @property
+    def joins(self) -> Dict[str, int]:
+        """key -> LEFT | RIGHT of every font of the pack (keys carry the font's name)."""
+        out: Dict[str, int] = {}
+        for sh in self.shapers:
+            out.update(sh.joins)
+        return out
+
     def keys(self, word: str, rtl: bool) -> Optional[List[str]]:
         for sh in self.shapers:
             if sh.covers(word):
@@ -500,15 +689,18 @@ def shaper_specs(cfg: dict) -> List[dict]:
     return []
 
 
-def make_shaper(cfg: dict):
+def make_shaper(cfg: dict, joins: bool = False):
+    """The shaper of one pack config. ``joins``: also record which sides of each
+    glyph join (``scan`` of a tight pack; encoding needs no such record)."""
+    tight = joins and bool(cfg.get("tight"))
     specs = shaper_specs(cfg)
     if specs:
         shs = []
         for sp in specs:
             r = glyphmod.TTFRenderer(sp["ttf"], sp.get("px") or 20.0, sp.get("baseline") or 17, sp.get("face") or 0)
-            shs.append(HBShaper(r, sp.get("script"), sp.get("language")))
+            shs.append(HBShaper(r, sp.get("script"), sp.get("language"), tight=tight))
         return MultiShaper(shs)
-    return SimpleShaper(bool(cfg.get("rtl")))
+    return SimpleShaper(bool(cfg.get("rtl")), tight=tight)
 
 
 # --- what the build draws ---------------------------------------------------------------
@@ -1704,9 +1896,15 @@ def scan(iso, tree, out, ttf: Optional[str] = None, px: float = 20.0, baseline: 
          unlock: str = "none", extend: Optional[str] = None, cells: Optional[str] = None,
          keys_file: Optional[str] = None, donor_iso: Optional[str] = None, reclaim_latin: bool = False,
          prop_only: bool = False, wide_only: bool = False, font0: Optional[str] = None,
-         font1: Optional[str] = None, state: str = "prop1han1", spacing: str = "font", log=print) -> Pack:
+         font1: Optional[str] = None, state: str = "prop1han1", spacing: str = "font",
+         tight: bool = False, log=print) -> Pack:
     """Collect the glyphs a translated tree needs, give each a slot of the disc's
-    model and draw them into both fonts; write the pack to ``out``."""
+    model and draw them into both fonts; write the pack to ``out``.
+
+    ``tight`` (joining scripts): where the font joins two glyphs (a joining
+    stroke, a headline) their ink runs to the drawn edge on that side; every
+    other side keeps one blank column (``glyphs.GlyphSet._prop_metrics``). It
+    takes the place of ``spacing`` for the glyphs of this scan."""
     from disc import Disc
     exe = fontmod.read_boot_exe(iso)
     with Disc(iso) as d:
@@ -1740,7 +1938,7 @@ def scan(iso, tree, out, ttf: Optional[str] = None, px: float = 20.0, baseline: 
     fonts = [Font.load(font0) if font0 else retail_fonts[0], Font.load(font1) if font1 else retail_fonts[1]]
     cfg = {"tool": "xs3 langpack", "region": reg.name, "unlock": unlock, "rtl": bool(rtl),
            "ttf": str(Path(ttf).resolve()) if ttf else None, "px": px, "baseline": baseline, "face": face,
-           "script": script, "language": language, "cells": cells, "state": state,
+           "script": script, "language": language, "cells": cells, "state": state, "tight": bool(tight),
            "reclaimed": sorted(reclaimed), "addressing": _addr_to_json(a), "model": _model_to_json(model),
            "boot": boot}
     donor = None
@@ -1771,7 +1969,7 @@ def scan(iso, tree, out, ttf: Optional[str] = None, px: float = 20.0, baseline: 
         gs.source += f" + {ttf or cells or donor_iso}"
     else:
         gs = GlyphSet(ttf or cells or donor_iso or "")
-    shaper = make_shaper(cfg) if not cells else SimpleShaper(rtl)
+    shaper = make_shaper(cfg, joins=True) if not cells else SimpleShaper(rtl, tight=bool(tight))
     if cells:
         if not keys_file:
             raise LangError("--cells needs --keys")
@@ -1800,7 +1998,7 @@ def scan(iso, tree, out, ttf: Optional[str] = None, px: float = 20.0, baseline: 
     # columns), so a glyph whose advance fits is proportional even with 19-20 columns
     # of ink (GlyphSet.allocate's tier rule looks at ink width only)
     widened = {}
-    if spacing == "font":
+    if spacing == "font" and not tight:
         for k in order:
             g = gs.glyphs.get(k)
             if g is not None and k not in gs.slots and g.bounds and g.ink_width > 18 \
@@ -1810,11 +2008,14 @@ def scan(iso, tree, out, ttf: Optional[str] = None, px: float = 20.0, baseline: 
     # letters of a proportional script that land in fixed-width cells keep their own
     # width (GlyphSet pw slots + $xx7 from the encoder); Han, kana and Hangul are
     # full-width letters and stay centred at 19 px
+    # tight: the sides where the font joins each glyph to its neighbour (HBShaper.joins)
+    joins = getattr(shaper, "joins", {}) if tight else {}
+    sides = {k: _side_text(joins.get(k, 0)) for k in order} if tight else False
     gs.allocate(order, model, prop_only=prop_only, wide_only=wide_only,
-                prop_wide=(script or "") not in FIXED_PITCH_SCRIPTS and donor is None)
+                prop_wide=(script or "") not in FIXED_PITCH_SCRIPTS and donor is None, tight=sides)
     for k, b in widened.items():
         gs.glyphs[k].bounds = b
-    if spacing == "font":
+    if spacing == "font" and not tight:
         set_font_spacing(gs, [k for k in gs.slots if k not in before])
     probs = gs.check(pack.addr, model)
     if probs:
@@ -1843,6 +2044,17 @@ def scan(iso, tree, out, ttf: Optional[str] = None, px: float = 20.0, baseline: 
     log(f"scanned {n} files: {sum(enc.counts.values())} glyph uses, {len(new)} distinct glyphs; "
         f"glyph set now {tiers.get('prop', 0)} proportional + {tiers.get('wide', 0)} wide slots "
         f"({model.summary()})")
+    if tight:
+        nt = Counter(gs.slots[k].get("tight", "") for k in order
+                     if k in gs.slots and (gs.slots[k]["tier"] == "prop" or gs.slots[k].get("pw")))
+        log(f"tight: {nt['lr']} glyphs join on both sides, {nt['l']} on the left only, {nt['r']} on the right "
+            f"only, {nt['']} on neither (they keep the 1 px gap)")
+    cut = gs.clipped(fonts[0])
+    if cut:
+        # (letters that only fit a proportional slot are placed first, GlyphSet.allocate: this is
+        # left for a project with more such letters than proportional cells)
+        log(f"warning: {len(cut)} letter(s) lose a column of ink in the game (too wide for the cell they "
+            f"got): " + "; ".join(cut[:4]) + ". A smaller size (px) in the project's target avoids it")
     log(f"wrote {outp}/glyphset.json, font0.bin, font1.bin, glyphs.png, {PACK_CFG}")
     pk = Pack(cfg, gs, fonts)
     pk.dir = outp
@@ -1851,19 +2063,28 @@ def scan(iso, tree, out, ttf: Optional[str] = None, px: float = 20.0, baseline: 
 
 def set_font_spacing(gs: GlyphSet, keys: Iterable[str]) -> int:
     """Give proportional glyphs their TrueType font's own spacing instead of ink + 2
-    px, so joining scripts (Arabic, the Devanagari headline) touch. The printer's
-    advance is ``right - left + 3`` (FUN_00185770); the image at cell + 0x240 is
-    assumed drawn at ``pen + 1 - left`` (the layout ``preview`` uses; not traced in
-    the draw code). With left = 1 and the raster kept unshifted (glyph origin at
-    column 1), every glyph's origin lands at pen + 1 and the advance is the font's
-    (``right = advance - 2``). Marks the slots ``spacing: font`` for ``apply_spacing``."""
+    px. The printer draws image columns left - 1 .. right + 1 at the pen and moves
+    the pen by that width (FUN_00184b30 -> FUN_00184188, FUN_00185770), so the pair
+    picks which columns of the image are seen. The raster is kept unshifted (glyph
+    origin at column 1) and the pair is set to the glyph's own advance box, columns
+    1 .. advance (left = 2, right = advance - 1): the origin lands on the pen, the
+    pen moves by the font's advance, and the strips of a wide cluster abut. Ink
+    that hangs outside the box (a negative side bearing, an overhang) widens the
+    drawn columns to hold it, so nothing is cut. Marks the slots ``spacing: font``
+    for ``apply_spacing``.
+
+    Before 2026-11-28 the pair was (1, advance - 2): columns 0 .. advance - 1, one
+    blank column first and the last column of the box not drawn. A glyph set made
+    then keeps its pairs (``--extend``)."""
     n = 0
     for k in keys:
         s = gs.slots[k]
         g = gs.glyphs.get(k)
         if not (s["tier"] == "prop" or s.get("pw")) or g is None or not g.advance_hint or g.bounds is None:
             continue
-        s["left"], s["right"], s["spacing"] = 1, max(1, min(19, int(g.advance_hint) - 2)), "font"
+        lo = min(1, g.bounds[0])
+        hi = min(fontmod.CELL_W - 1, max(int(g.advance_hint), g.bounds[1]))
+        s["left"], s["right"], s["spacing"] = lo + 1, max(lo + 1, hi - 1), "font"
         n += 1
     return n
 
@@ -1873,10 +2094,11 @@ def apply_spacing(gs: GlyphSet, f: Font) -> None:
     at cell + 0x240, with its metric pair."""
     for k, s in gs.slots.items():
         if s.get("spacing") == "font" and s.get("pw"):
-            # a wide cell is drawn at the pen itself (no image at +0x240, no metric
-            # pair): the raster's origin at column 1 lands where a proportional
-            # image's would (pen + 1 - left, left = 1)
-            f.set_cell(s["cell"], gs.glyphs[k].bitmap)
+            # a wide cell is drawn from its column 0 at the pen (no image at +0x240,
+            # no metric pair): the raster is moved so the first column a proportional
+            # slot would draw (left - 1) is column 0
+            bm = gs.glyphs[k].bitmap
+            f.set_cell(s["cell"], glyphmod.shift_x(bm, 1 - s["left"]) if s["left"] > 1 else bm)
         elif s.get("spacing") == "font":
             f.set_cell(s["cell"] + fontmod.PROP_CELL_SHIFT, gs.glyphs[k].bitmap)
             f.set_metrics(s["cell"], s["left"], s["right"])
@@ -1957,13 +2179,15 @@ def import_pack(isos: List[str], tree, pack_dir, out, grow: bool = False, rebase
 
 def render_bytes(addr: Addressing, fnt: Font, data: bytes, prop: bool = True, han: bool = True,
                  font_no: int = 0) -> Tuple[List[List[int]], int]:
-    """Draw one line of game bytes the way the printer lays it out: a fixed cell at
-    the pen, 19 px; a proportional glyph's image (cell + 0x240) placed so its ink
-    starts one pixel after the pen, advance ``right - left + 3`` (FUN_00185770).
-    ASCII without ``$han`` advances 16 px blank. Returns (24 rows, width)."""
+    """Draw one line of game bytes the way the printer draws it (FUN_00184b30 ->
+    FUN_00184188): a fixed cell's columns 0-18 at the pen, pen + 19; a proportional
+    glyph's image (cell + 0x240) from column left - 1 to right + 1 at the pen, pen +
+    ``right - left + 3`` (FUN_00185770). Nothing of an image outside those columns
+    is drawn, as in the game. ``$xx7`` adds to the pen step only. ASCII without
+    ``$han`` advances 16 px blank. Returns (24 rows, width)."""
     flags = (1 if prop else 0) | (2 if han else 0)
     pen, xx7 = 0, 0
-    draws: List[Tuple[int, int]] = []
+    draws: List[tuple] = []                 # (image cell, x of its column 0, first column, last column)
     i, n = 0, len(data)
     while i < n and data[i] != 0:
         c = data[i]
@@ -2016,12 +2240,14 @@ def render_bytes(addr: Addressing, fnt: Font, data: bytes, prop: bool = True, ha
             if ci == 0:
                 pen += addr.glyph_width(0, fnt.metrics)
                 continue
-            draws.append((ci + fontmod.PROP_CELL_SHIFT, pen + 1 - left if left else pen))
-            pen += addr.glyph_width(ci, fnt.metrics) + xx7
+            w = addr.glyph_width(ci, fnt.metrics)
+            lo = left - 1 if left else 0
+            draws.append((ci + fontmod.PROP_CELL_SHIFT, pen - lo, lo, min(fontmod.CELL_W, lo + w) - 1))
+            pen += w + xx7
         else:
-            draws.append((ci, pen))
+            draws.append((ci, pen, 0, FIXED_ADVANCE - 1))
             pen += FIXED_ADVANCE + xx7
-    W = max([pen + 2] + [d[1] + fontmod.CELL_W for d in draws if d[0] != -1]
+    W = max([pen + 2] + [d[1] + d[3] + 1 for d in draws if d[0] != -1]
             + [d[1] + len(d[2][0]) for d in draws if d[0] == -1])
     img = [[0] * W for _ in range(fontmod.CELL_H)]
     for d in draws:
@@ -2032,10 +2258,10 @@ def render_bytes(addr: Addressing, fnt: Font, data: bytes, prop: bool = True, ha
                     if v and 0 <= x0 + x < W:
                         img[y][x0 + x] = max(img[y][x0 + x], v)
             continue
-        cell, x0 = d
+        cell, x0, lo, hi = d
         bm = fnt.cell(cell)
         for y in range(fontmod.CELL_H):
-            for x in range(fontmod.CELL_W):
+            for x in range(lo, hi + 1):
                 if bm[y][x] and 0 <= x0 + x < W:
                     img[y][x0 + x] = max(img[y][x0 + x], bm[y][x])
     return img, pen
@@ -2122,7 +2348,7 @@ def cmd_scan(a) -> int:
     scan(a.iso, a.text, a.out, ttf=a.font, px=a.px, baseline=a.baseline, face=a.face, script=a.script,
          language=a.language, rtl=a.rtl, unlock=a.unlock, extend=a.extend, cells=a.cells, keys_file=a.keys,
          donor_iso=a.donor, reclaim_latin=a.reclaim_latin, prop_only=a.prop_only, wide_only=a.wide_only,
-         font0=a.font0, font1=a.font1, state=a.state, spacing=a.spacing)
+         font0=a.font0, font1=a.font1, state=a.state, spacing=a.spacing, tight=a.tight)
     return 0
 
 
@@ -2204,7 +2430,12 @@ def add_commands(subparsers) -> None:
     ps.add_argument("--wide-only", action="store_true")
     ps.add_argument("--state", choices=tuple(STATES), default="prop1han1", help="measuring state")
     ps.add_argument("--spacing", choices=("font", "ink"), default="font",
-                    help="proportional advance: the TrueType font's own (joins touch; default) or ink + 2 px")
+                    help="proportional advance: the TrueType font's own (default) or ink + 2 px")
+    ps.add_argument("--tight", action="store_true",
+                    help="joining letters touch: where the font joins two glyphs (a joining stroke or a "
+                         "headline), their ink runs to the drawn edge on that side; other sides keep the "
+                         "game's 1 px blank column (for Arabic, N'Ko, Syriac, Devanagari, ...; takes the "
+                         "place of --spacing)")
     ps.add_argument("--out", required=True)
     ps.set_defaults(func=_wrap(cmd_scan))
 
@@ -2331,6 +2562,14 @@ def self_test() -> int:
     check(arabic_forms("لا") == ["\ufefb"], "lam-alef ligature")
     check(SimpleShaper(True).keys("بيت", True) == ["u:\ufe96", "u:\ufef4", "u:\ufe91"],
           "--cells shaper: presentation-form keys in visual (right-to-left) order")
+    # tight: which sides join. Cells: from the presentation forms
+    ss = SimpleShaper(True, tight=True)
+    sk = ss.keys("\u0628\u0628\u0627", True)[::-1]       # logical: initial beh, medial beh, final alef
+    ss.keys("\u062f\u0648", True)
+    sj = [ss.joins.get(k, 0) for k in sk]
+    check(sj == [LEFT, LEFT | RIGHT, RIGHT] and ss.joins.get("u:\ufea9") == 0 and ss.joins.get("u:\ufeed") == 0
+          and len(sk) == 3 and not SimpleShaper(True).joins,
+          f"cells: initial joins on its left, medial on both, final on its right; isolated dal and waw on neither {sj}")
 
     # atoms: control escapes keep their operands, commands, tags, breaks, prefix
     pack, a = _synthetic_pack()
@@ -2442,6 +2681,160 @@ def self_test() -> int:
     check(pu.codec.from_text(enc_u.string("Möbius")) == b"M" + mu.code_for(374) + b"bius"
           and enc_u.string("plain") == "plain",
           "unlock: an untouched string with Latin-1 is re-coded as escapes; pure ASCII unchanged")
+
+    # tight with a real font: the sides come from the font's own layout (HBShaper.joins)
+    TTFRenderer = glyphmod.TTFRenderer
+    arial = Path("/System/Library/Fonts/Supplemental/Arial.ttf")
+    if arial.exists():
+        ra = TTFRenderer(arial)
+        # a vowel mark over a letter does not change where the letters under it join
+        # (a mark is compared at the height the font draws it at)
+        hm = HBShaper(ra, "Arab", "ar", tight=True)
+        plain_sides = [hm.joins.get(k, 0) for k in hm.keys("\u0628\u0628\u0628", True)]          # ببب
+        hm2 = HBShaper(ra, "Arab", "ar", tight=True)
+        marked = hm2.keys("\u0628\u064e\u0628\u0651\u0628", True)                              # بَبّب
+        marked_sides = [hm2.joins.get(k, 0) for k in marked]
+        check(len(plain_sides) == 3 and plain_sides[1] == LEFT | RIGHT
+              and sorted(marked_sides, reverse=True)[:1] == [LEFT | RIGHT]
+              and sum(1 for v in marked_sides if v) >= 3,
+              f"Arial: three beh join as before with a fatha and a shadda over them ({plain_sides} / {marked_sides})")
+        ha = HBShaper(ra, "Arab", "ar", tight=True)
+        side = {}
+        for w in ("\u0645\u0631\u062d\u0628\u0627", "\u0628\u0643\u0645\u060c", "\u0648\u0631\u062f",
+                  "\u062f\u0627\u0631", "\u0625\u0646\u0647\u0627\u0621"):   # مرحبا بكم، ورد دار إنهاء
+            for k in ha.keys(w, True):
+                side[ra.gid_name(int(k.split(":")[2]))] = ha.joins.get(k, 0)
+        # Arial draws two forms with one glyph: final reh, dal and waw with the isolated glyph
+        # (they join on their right), medial beh, meem and hah with the initial one (both sides).
+        # In ورد the right neighbour of reh is waw's left side, which joins nothing: its blank
+        # column keeps the two apart
+        want = {"uni0645.init": LEFT | RIGHT, "uni0631": RIGHT, "uni062D.init": LEFT | RIGHT,
+                "uni0628.init": LEFT | RIGHT, "uni0627.fina": RIGHT, "uni060C": 0, "uni0645": RIGHT,
+                "uni0648": RIGHT, "uni062F": RIGHT, "uni0627": 0, "uni0625": 0, "uni0621": 0}
+        diff = {n: (side.get(n), v) for n, v in want.items() if side.get(n) != v}
+        nt = HBShaper(ra, "Arab", "ar")
+        nt.keys("\u0628\u0643\u0645", True)
+        check(not diff and not nt.joins,
+              f"Arial: a glyph joins on the sides its forms join on; alef, hamza and the comma on neither, "
+              f"dal, reh and waw on their right only ({diff or 'all as expected'})")
+        lone = {}
+        for w in ("\u0648\u0631\u062f", "\u062f\u0627\u0631", "\u0628", "\u0645\u0631\u062d\u0628\u0627"):
+            one = HBShaper(ra, "Arab", "ar", tight=True)        # ورد دار ب مرحبا, each scanned alone
+            lone.update({k: (one.joins.get(k, 0), ha.joins.get(k, 0)) for k in one.keys(w, True)})
+        check(lone and all(a == b for a, b in lone.values()),
+              f"the sides of a glyph are the same whether one word or a whole project is scanned "
+              f"({len(lone)} glyphs): a preview of one line spaces it as the build does")
+
+        # end to end on the synthetic build: scan order -> slots with sides -> fonts -> encoded
+        # words -> the preview's picture, proportional and forced into wide cells
+        def tight_words(words, wide):
+            pk, _a = _synthetic_pack()
+            sh = HBShaper(TTFRenderer(arial), "Arab", "ar", tight=True)
+            col_ = Encoder(pk, sh, True, collect=True)
+            for w in words:
+                col_.string(w)
+            order_ = [k for k, _ in col_.counts.most_common()]
+            for k in order_:
+                pk.gs.add(sh.glyph(k))
+            pk.gs.allocate(order_, pk.model, wide_only=wide, prop_wide=True,
+                           tight={k: _side_text(sh.joins.get(k, 0)) for k in order_})
+            for fnt_ in pk.fonts:
+                pk.gs.apply(fnt_)
+            en_ = Encoder(pk, sh, True)
+            out_ = []
+            for w in words:
+                ks = sh.keys(w, True)
+                img, wpx = render_bytes(pk.addr, pk.fonts[0], pk.codec.from_text(en_.string(w)))
+                out_.append((ks, [row[:wpx] for row in img], wpx))
+            return pk, out_
+        words = ["\u064a\u0628\u062f\u0648", "\u0643\u0644", "\u0628\u0633\u0644\u0627\u0633\u0629",
+                 "\u0645\u0631\u062d\u0628\u0627", "\u0628\u0643\u0645\u060c", "\u0648\u0631\u062f",
+                 "\u062f\u0627\u0631", "\u0625\u0646\u0647\u0627\u0621"]     # يبدو كل بسلاسة مرحبا بكم، ورد دار إنهاء
+        pk_p, got_p = tight_words(words, False)
+        pk_w, got_w = tight_words(words, True)
+        joined = apart = 0
+        bad = []
+        for ks, img, wpx in got_p:
+            x = 0
+            for ka, kb in zip(ks, ks[1:]):
+                x += pk_p.gs.width(ka)
+                sa, sb = pk_p.gs.slots[ka].get("tight", ""), pk_p.gs.slots[kb].get("tight", "")
+                meet = any(row[x - 1] and row[x] for row in img)
+                gap = not any(row[x - 1] for row in img) or not any(row[x] for row in img)
+                if "r" in sa and "l" in sb:
+                    joined += 1
+                    if not meet:
+                        bad.append(f"{ka}|{kb} should meet")
+                else:
+                    apart += 1
+                    if not gap:
+                        bad.append(f"{ka}|{kb} should stand apart")
+        check(joined >= 12 and apart >= 10 and not bad and pk_p.gs.clipped(pk_p.fonts[0]) == [],
+              f"Arial, 8 Arabic words through scan, slots, fonts, encoder and preview: {joined} joins meet with no "
+              f"blank column, {apart} other neighbours keep one, no ink outside the drawn columns {bad[:3]}")
+        n_pw = sum(1 for v in pk_w.gs.slots.values() if v.get("pw"))
+        check(n_pw == len(pk_w.gs.slots) > 15 and [g[1:] for g in got_p] == [g[1:] for g in got_w]
+              and any("$xx7," in Encoder(pk_w, HBShaper(TTFRenderer(arial), "Arab", "ar"), True).string(w) for w in words),
+              f"the same words with every letter forced into a wide cell ({n_pw} pw slots, $xx7 steps) "
+              f"draw pixel for pixel like the proportional ones")
+    else:
+        print("not run: font not found (/System/Library/Fonts/Supplemental/Arial.ttf)")
+    nko = Path("/System/Library/Fonts/Supplemental/NotoSansNKo-Regular.ttf")
+    if nko.exists():
+        hn = HBShaper(TTFRenderer(nko), "Nkoo", "nqo", tight=True)
+        kk = hn.keys("\u07de\u07de\u07de", True)
+        check([hn.joins.get(k, 0) for k in kk] == [RIGHT, LEFT | RIGHT, LEFT]
+              and all(hn.covers(c) and hn.joins.get(hn.keys(c, True)[0], 0) == 0 for c in "\u060c\u061f"),
+              f"Noto Sans NKo: 'ߞߞߞ' joins final|right, medial|both, initial|left; the Arabic comma and "
+              f"question mark N'Ko writes with come from the same font and join nothing "
+              f"({[hn.joins.get(k, 0) for k in kk]})")
+    else:
+        print("not run: font not found (/System/Library/Fonts/Supplemental/NotoSansNKo-Regular.ttf)")
+    koh = Path("/System/Library/Fonts/Kohinoor.ttc")
+    if koh.exists():
+        hk = HBShaper(TTFRenderer(koh, px=18.0), "Deva", "hi", tight=True)
+        dk = hk.keys("\u0928\u092e\u0938\u094d\u0924\u0947", False)   # नमस्ते: the headline runs through
+        dn = hk.keys("\u0964", False) + hk.keys("\u096a\u0968", False)      # । and ४२
+        check([hk.joins.get(k, 0) for k in dk] == [LEFT | RIGHT] * 3 and not any(hk.joins.get(k, 0) for k in dn),
+              f"Kohinoor: नमस्ते's headline joins its cells on both sides (a first letter is not first in "
+              f"every word); the danda and the digits join nothing ({[hk.joins.get(k, 0) for k in dk + dn]})")
+        # lang-scan --tight with no --script: the partner letter comes from the cluster's own script
+        sides0 = []
+        for w0 in ("\u0928\u092e\u0915", "\u0915\u0928"):                    # नमक, कन: na first, na last
+            h0 = HBShaper(TTFRenderer(koh, px=18.0), None, "hi", tight=True)
+            ks0 = h0.keys(w0, False)
+            na = h0.keys("\u0928", False)
+            sides0.append(h0.joins.get(next(k for k in ks0 if k in na), 0))
+        check(sides0 == [LEFT | RIGHT] * 2 and _join_partner(None, "\u1820") == JOIN_PARTNER["Mong"]
+              and _join_partner(None, "\u0431") is None and _join_partner("Arab", "x") == JOIN_PARTNER["Arab"],
+              f"Kohinoor with no script tag: \u0928 joins on both sides whether a word starts or ends with it ({sides0})")
+        hk = HBShaper(TTFRenderer(koh, px=18.0), "Deva", "hi", tight=True)
+        wk = hk.keys("\u0939\u093f\u0928\u094d\u0926\u0941\u0938\u094d\u0924\u093e\u0928", False)   # हिन्दुस्तान
+        strips = [k for k in wk if k.startswith("s:")]                    # स्ता is wider than a cell
+        sg = [hk.glyph(k) for k in strips]
+        check(len(strips) == 2 and sg[0].cut == (None, STRIP) and sg[1].cut == (1, None)
+              and [hk.joins.get(k, 0) for k in wk] == [LEFT | RIGHT] * len(wk)
+              and HBShaper(TTFRenderer(koh, px=18.0), "Deva", "hi").glyph(strips[0]).cut == (None, None),
+              f"Kohinoor: the strips of a cluster wider than a cell join each other and their neighbours, and "
+              f"carry their cut columns ({len(strips)} strips in हिन्दुस्तान, {len(wk)} cells)")
+    else:
+        print("not run: font not found (/System/Library/Fonts/Kohinoor.ttc)")
+    # font spacing (scripts that do not join): the drawn columns are the glyph's own advance box
+    gsf = GlyphSet("f")
+    for k, (b0, b1, adv) in {"u:box": (2, 9, 10), "u:over": (1, 12, 10), "u:neg": (0, 8, 9)}.items():
+        gsf.add(Glyph(k, [[3 if b0 <= x <= b1 else 0 for x in range(20)] for _ in range(24)], adv))
+    for wide in (False, True):
+        gsf.slots.clear()
+        gsf.model = {}
+        gsf.allocate(list(gsf.glyphs), pack.model, wide_only=wide, prop_wide=True)
+        set_font_spacing(gsf, list(gsf.slots))
+        ff = Font.blank()
+        gsf.apply(ff)
+        apply_spacing(gsf, ff)
+        got = {k: (gsf.width(k), ff.ink_bounds(gsf.drawn(k)[0])[0] - gsf.drawn(k)[1]) for k in gsf.slots}
+        check(got == {"u:box": (10, 1), "u:over": (12, 0), "u:neg": (10, 0)} and gsf.clipped(ff) == [],
+              f"font spacing in {'wide' if wide else 'proportional'} cells: the pen moves by the font's advance "
+              f"and the origin sits on the pen; ink past the box widens it instead of being cut {got}")
 
     # discs: the byte-exact no-op on unmodified trees
     for key in ("XS3_D1", "XS3_JP1"):

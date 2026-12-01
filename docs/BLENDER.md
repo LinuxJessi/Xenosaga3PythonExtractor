@@ -1,20 +1,50 @@
 # Models in Blender
 
+This page helps you look at the game's 3D models in Blender, the free 3D
+app: characters, enemies, mechs, weapons, props and field maps.
+
 ![KOS-MOS (mdl\chr\pc\C3kosmos00.chr, USA Disc 1) rendered in Blender 5.4 from the .blend the kit writes](images/xs3-kosmos-blender.png)
 
-The kit turns every model on the disc into a `.glb` file, and any one of
-them into a `.blend` that opens ready to look at: textures packed inside,
-Material Preview on, the view framed on the model. The commands read the
-ISO itself, any region (USA Disc 1/2, Japan Disc 1/2, the May 2006
-prototype); nothing to dump first.
+## In short
+
+* The kit turns every model on the disc into a `.glb` file (a 3D model file
+  that Blender and most 3D apps open).
+* It can also turn any one model into a `.blend`, Blender's own file, that
+  opens ready to look at: textures packed inside, colours showing, the view
+  framed on the model.
+* It reads your disc image (a copy of your game disc as one file) directly,
+  any region: USA Disc 1/2, Japan Disc 1/2, the May 2006 prototype. You do
+  not need to dump anything first.
+* Characters come with their skeleton (the bones that make a model
+  posable) and their animations. Field maps come as still scenery.
+
+## Step by step
+
+1. Install Blender. The kit finds it on its own in the usual place (see
+   below).
+2. Start the kit with its launcher and open the **blend** card in the
+   **Models** section.
+3. Pick your disc under **Disc image**, type the model's in-game path under
+   **In-game path** (for example `mdl\chr\pc\C3kosmos00.chr` for KOS-MOS),
+   choose where to save the `.blend` under **Output**, and press
+   **Run blend**.
+4. Double-click the `.blend` it wrote. Blender opens with the model in
+   colour, framed in the middle of the view.
+
+The same thing on the command line is shown in the next section. If you
+want every model at once instead, see
+[Every model at once (.glb)](#every-model-at-once-glb).
 
 ## The quick way: a ready-made .blend
+
+This command writes KOS-MOS from Disc 1 to `kosmos.blend` and opens it in
+Blender:
 
 ```sh
 python cli.py blend --iso "Disc 1.iso" --path 'mdl\chr\pc\C3kosmos00.chr' --out kosmos.blend --open
 ```
 
-or, from a `.glb` you already have:
+Or, from a `.glb` you already have, this one does the same:
 
 ```sh
 python cli.py blend --glb kosmos.glb --out kosmos.blend --open
@@ -23,7 +53,9 @@ python cli.py blend --glb kosmos.glb --out kosmos.blend --open
 `--open` starts a new Blender window on the file. Leave it off and
 double-click the `.blend` yourself (or File ▸ Open in Blender).
 
-What the command does: it runs Blender in the background (no window),
+### What the command does
+
+It runs Blender in the background (no window),
 starting from Blender's factory settings so your own startup file and
 add-ons cannot get in the way. It deletes the default cube, imports the
 model with its textures packed into the `.blend`, removes the bone
@@ -34,19 +66,23 @@ in a second background run and checks it: one armature for a skinned
 model, one mesh object per mesh in the `.glb`, every image packed, no
 bone shapes, Material Preview. The command fails if any check fails.
 
+### Where it looks for Blender
+
 Blender is found automatically: on macOS in `/Applications/Blender.app`
 (or `~/Applications`), on Windows under `Program Files\Blender
 Foundation\` (newest version), on Linux as `blender` on the PATH. Point
 it elsewhere with `--blender PATH` or the `XS3_BLENDER` environment
 variable.
 
-Extras:
+### Extras
 
 * `--render kosmos.png` also renders the camera view to a PNG
   (Workbench, with texture colours). `--engine eevee` renders with Eevee
   instead; the picture at the top of this page is
   `--render ... --engine eevee`, 960×1280, scaled down.
 * `--dump DIR --path ...` works on a dump folder instead of an ISO.
+
+### What has been tested
 
 Tested with Blender 5.4.0 Alpha on macOS: KOS-MOS (USA and Japanese
 Disc 1), the Japanese `C3kosmos02` (one of the meshes that differ between
@@ -73,6 +109,9 @@ those systems, and `--open` was not exercised in testing.
   (`Ctrl`+`Tab`), select a bone, press `R` to rotate.
 
 ## Balls everywhere? (importing a .glb by hand)
+
+This only happens when you import a `.glb` by hand. The `.blend` the kit
+writes does not have it.
 
 If you import a `.glb` yourself (File ▸ Import ▸ glTF 2.0), Blender's
 glTF importer gives every bone a custom display shape: a small sphere
@@ -106,6 +145,10 @@ what `blend` does:
 
 ## Every model at once (.glb)
 
+In the app, use the **models** card in the **Models** section. On the
+command line, the first line below writes every model on Disc 1; the second
+writes only the ones whose name contains `kosmos`:
+
 ```sh
 python cli.py models --iso "Disc 1.iso" --out out/models          # every model
 python cli.py models --iso "Disc 1.iso" --out out/models --filter kosmos
@@ -123,7 +166,7 @@ a Japanese disc gives its own versions of the models that differ by
 region (`C3kosmos02`, `C3kosmos03`, `C3shion08`, `E3obj136`,
 `E3obj298`-`302` and some field maps).
 
-One model as a `.glb`:
+One model as a `.glb` (KOS-MOS again, written to `kosmos.glb`):
 
 ```sh
 python cli.py model --iso "Disc 1.iso" --path 'mdl\chr\pc\C3kosmos00.chr' --out kosmos.glb
@@ -136,7 +179,8 @@ disc. In the browser the same output comes from the **Models** kind.
 
 * The mesh, its UVs and its textures, one PNG per texture the model
   uses, inside the `.glb` (nothing to relink).
-* Vertex colours, in the `Color` attribute. On characters that is the
+* Vertex colours (a colour stored on each point of the mesh), in the
+  `Color` attribute. On characters that is the
   game's baked tint; on field maps it is the baked lighting.
 * Skin weights and an armature for every skinned model with a skeleton
   (about 1,000 per disc). The bones sit on the mesh: select the armature,
@@ -159,6 +203,9 @@ Standalone meshes outside `mdl/` (menu models under `mnu/`, minigame
 models under `mg1/`) are swept too.
 
 ## What to expect
+
+This is the "good to know" list: what looks odd and why, and what has not
+been checked yet.
 
 * **Characters move; maps do not.** `model` and `models` add the
   same-named motion clips (`pac\cf\` field, `pac\bat\` battle, a weapon's
@@ -203,6 +250,9 @@ How the format works, and how each part was proven:
 [MODELS.md](MODELS.md).
 
 ## From Python
+
+For people writing their own scripts. This loads one model and writes it as
+a `.glb`:
 
 ```python
 import models_sweep, pxy

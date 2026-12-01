@@ -1,5 +1,19 @@
 # XS3 character textures: the embedded `txy` format (and how to recolor them)
 
+**Who this page is for.** This page describes, byte by byte, how a
+character's textures (the painted pictures wrapped around a model) are
+stored inside its file. It is for people writing their own tools or editing
+with a hex editor. If you just want to recolour a character, the step by
+step guide is [MODDING-CHARACTERS.md](MODDING-CHARACTERS.md).
+
+**What's here:**
+
+* where the pixels live inside a character file;
+* the full layout of the texture block: tables, pictures and palettes (the
+  lists of colours each picture may use);
+* what the pink KOS-MOS recolour needed;
+* what is still open.
+
 > **2026-09-24 additions** (from the improvement run, see UPDATES.md): the
 > same `txy` block is what field maps (`.map`, LZSS-compressed on disc —
 > see the "Package compression" section) and weapons carry, and it appears

@@ -42,7 +42,7 @@ import sys
 import threading
 from collections import Counter
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, quote
 
 ROOT = Path(__file__).resolve().parent
@@ -157,8 +157,13 @@ def get_catalog(iso: str) -> dict:
     # the first read instead of starting another.
     owner = False
     with _LOCK:
-        for old in [k for k in _CATALOGS if k[0] == key[0] and k != key]:
-            del _CATALOGS[old]             # the same image as part of another set: superseded
+        # an image of this set kept under another key (alone before its partner was put next
+        # to it, whichever disc that was; or changed on disk since): superseded, so that a
+        # save is never judged by the set as it was (_open_set takes the catalog in memory)
+        mine = {key[0]} | {x[0] for x in key[2:] if isinstance(x, tuple) and x}
+        for old in [k for k in _CATALOGS if k != key
+                    and ({k[0]} | {x[0] for x in k[2:] if isinstance(x, tuple) and x}) & mine]:
+            del _CATALOGS[old]
         cat = _CATALOGS.get(key)
         if cat is None:
             ev = _BUILDING.get(key)
@@ -183,6 +188,7 @@ def get_catalog(iso: str) -> dict:
             cat["_index"] = {r["id"]: r for r in cat["rows"]}
             cat["_iso"] = key[0] if not FAKE else iso
             cat["_rev"] = hashlib.sha1(repr(key).encode("utf-8")).hexdigest()[:16]
+            _decorate_start(cat)
             with _LOCK:
                 _CATALOGS[key] = cat
             ev.result = cat
@@ -199,6 +205,23 @@ def get_catalog(iso: str) -> dict:
         _CURRENT["iso"] = key[0] if not FAKE else iso
         _CURRENT["key"] = key
     return cat
+
+
+def _decorate_start(cat: dict) -> None:
+    """The start-up screens (txscreens): each row on one gets ``screen``, and
+    the page's "Start of the game" table goes with the catalog (``_start``).
+    No family reader is changed; a failure here leaves the catalog as it was."""
+    try:
+        import txscreens
+        table = txscreens.wire(cat["rows"])      # (built first: nothing is set on a row if this fails)
+        txscreens.decorate(cat["rows"])
+        cat["_start"] = table
+    except Exception as exc:                     # noqa: BLE001 - the catalog opens without the group
+        cat["_start"] = None
+        for r in cat.get("rows") or []:
+            if isinstance(r, dict):
+                r.pop("screen", None)
+        print(f"txserver: start-of-game table not built: {type(exc).__name__}: {exc}", file=sys.stderr)
 
 
 def _warm_families(iso: str) -> None:
@@ -246,10 +269,12 @@ def catalog_part_bytes(cat: dict, part: str, gz: bool) -> bytes:
                 try:    # a project made while one disc was alone carries that disc's id: it may move to the set
                     import txdiscs
                     lone = txdiscs.lone_ids(str(cat["_iso"]))
+                    cat["_lone"] = list(lone)        # (_open_set: the save route asks without a disc read)
                 except Exception:
                     lone = []
             payload.update({"cats": cat["cats"], "retail_id": cat.get("retail_id", ""), "retail_lone": lone,
                             "notes": cat.get("notes", []), "fake": FAKE,
+                            "start": cat.get("_start"),
                             "total": len(cat["rows"]), "display": display})
         raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         with _LOCK:
@@ -296,6 +321,36 @@ def _was_lone_of(rid: str, cat: dict) -> bool:
         return False
 
 
+def set_name(rid: str) -> str:
+    """A disc set in words ("USA Disc 1 + Disc 2"), for messages."""
+    return RETAIL_SETS.get(rid) or f"another disc set (retail id {(rid or '?')[:10]}…)"
+
+
+def _open_set(iso: str) -> Tuple[str, Optional[List[str]]]:
+    """(retail id, each disc's own id) of the set ``iso`` belongs to: of its catalog
+    in memory when this server has it open (what the page shows; no disc read), else
+    of the images as they are now. The second is None when it cannot be told, and
+    the id "" when the disc is gone: a save then goes on unchecked."""
+    try:
+        me = str(Path(iso).expanduser().resolve())
+    except OSError:
+        return "", None
+    with _LOCK:
+        cat = next((c for k, c in _CATALOGS.items()
+                    if me == k[0] or any(isinstance(x, tuple) and x and x[0] == me for x in k[2:])), None)
+    rid = str(cat.get("retail_id") or "") if cat is not None else ""
+    lone = cat.get("_lone") if cat is not None else None
+    try:
+        import txdiscs
+        if not rid:
+            rid = txproject.retail_id(me)
+        if lone is None:
+            lone = txdiscs.lone_ids(me)
+    except Exception:                                       # noqa: BLE001 - gone, unreadable, not a disc
+        pass
+    return rid, (list(lone) if lone is not None else None)
+
+
 def _sole_iso() -> Optional[str]:
     """The image of the ONE catalog this server has loaded (None with none or
     several): what a request that names no disc is about."""
@@ -304,12 +359,18 @@ def _sole_iso() -> Optional[str]:
     return str(cats[0].get("_iso") or "") or None if len(cats) == 1 else None
 
 
-def _scope(iso):
+# Routes that must go on when the disc a request names is gone (its drive unplugged, the
+# file moved): finding discs, and saving or backing up the project, which need no disc.
+_NO_DISC_NEEDED = ("/tx/detect", "/tx/project", "/tx/backups")
+
+
+def _scope(iso, strict: bool = True):
     """``with _scope(iso):`` the request's disc for everything that is not
     handed one explicitly (which letters a language lacks, what the codec may
     write). Per thread (txcodec.disc), so requests for different builds never
     see each other's disc; no disc named = no disc (the USA codec rules); a
-    named disc that does not exist is refused (FileNotFoundError: a 404)."""
+    named disc that does not exist is refused (FileNotFoundError: a 404),
+    except (``strict`` off) for the routes of ``_NO_DISC_NEEDED``."""
     tc = _txcodec()
     if tc is None or FAKE or not iso or not hasattr(tc, "disc"):
         return _nullctx()
@@ -317,6 +378,8 @@ def _scope(iso):
         found = Path(str(iso)).expanduser().is_file()
     except OSError:
         found = False
+    if not found and not strict:
+        return _nullctx()
     if not found:      # a disc that was named but is gone: say so, not answer with the USA rules
         raise FileNotFoundError(f"no such disc image: {iso} (moved or deleted? choose the disc again)")
     return tc.disc(str(Path(str(iso)).expanduser()))
@@ -328,27 +391,116 @@ def _scope(iso):
 
 # txproject.retail_id of the untouched Xenosaga Episode III sets: USA Disc 1 + 2 (and
 # each disc alone), Japan Disc 1 + 2 (and each alone), the May 2006 prototype
-KNOWN_RETAIL_IDS = {"048d1bde644abb4b13b446808083f2f66734302e", "e22e583c46000ff652c2f3fcb4b3fa615fdfcfb2",
-                    "bfb5226046c295dfecbe9b831194d25b0668715c", "fa155bdcdf1ab4a2fe7e2e7cda360e5e91ea4818",
-                    "e9c8e91e48efc3026d816d5ffddd966f547eb362", "cc23b4a484221f9336eb5cd9f80b225e2962ec9a",
-                    "3b106662e2b225755ee3ef242b89bc79e105e108"}
+# (the names are the words the messages use; the page has the same table, DISC_NAMES)
+RETAIL_SETS = {"048d1bde644abb4b13b446808083f2f66734302e": "USA Disc 1 + Disc 2",
+               "e22e583c46000ff652c2f3fcb4b3fa615fdfcfb2": "USA Disc 1 alone",
+               "bfb5226046c295dfecbe9b831194d25b0668715c": "USA Disc 2 alone",
+               "fa155bdcdf1ab4a2fe7e2e7cda360e5e91ea4818": "Japan Disc 1 + Disc 2",
+               "e9c8e91e48efc3026d816d5ffddd966f547eb362": "Japan Disc 1 alone",
+               "cc23b4a484221f9336eb5cd9f80b225e2962ec9a": "Japan Disc 2 alone",
+               "3b106662e2b225755ee3ef242b89bc79e105e108": "the May 2006 prototype"}
+KNOWN_RETAIL_IDS = set(RETAIL_SETS)
 _DISC_INFO: Dict[tuple, dict] = {}
+# The retail id covers each disc's executable and indexes only, so a texture mod (an
+# in-place, same-length change) keeps it. ``detect_discs`` also compares each whole image
+# with the retail disc's CRC32 (txproject.image_check: read once per file state, then kept
+# on disk); it waits up to DETECT_WAIT seconds in all and lists a disc still being read
+# as "checking" (a later /tx/detect has the answer).
+DETECT_WAIT = 20.0
+
+
+class _ImageJob:
+    """One waiting or running whole-image read (``join`` waits for its end)."""
+    __slots__ = ("path", "own", "done")
+
+    def __init__(self, path: str, own: str):
+        self.path, self.own, self.done = path, own, threading.Event()
+
+    def join(self, timeout: Optional[float] = None) -> None:
+        self.done.wait(timeout)
+
+    def is_alive(self) -> bool:
+        return not self.done.is_set()
+
+
+# The reads run one at a time on one worker (four discs side by side are about 17 GB;
+# read at once they seek against each other on a USB or spinning disk). The disc asked
+# for first (``first``) goes to the front of the queue.
+_IMAGE_JOBS: Dict[str, _ImageJob] = {}
+_IMAGE_ERRORS: Dict[str, str] = {}
+_IMAGE_QUEUE: List[_ImageJob] = []
+_IMAGE_WORKER: List[threading.Thread] = []
+
+
+def _image_worker() -> None:
+    while True:
+        with _LOCK:
+            if not _IMAGE_QUEUE:
+                _IMAGE_WORKER.clear()
+                return
+            job = _IMAGE_QUEUE.pop(0)
+        try:
+            txproject.image_check(job.path, job.own)
+            _IMAGE_ERRORS.pop(job.path, None)
+        except Exception as exc:     # say so (the next detect tries again)
+            _IMAGE_ERRORS[job.path] = f"{type(exc).__name__}: {exc}"
+        finally:
+            with _LOCK:
+                if _IMAGE_JOBS.get(job.path) is job:
+                    del _IMAGE_JOBS[job.path]
+            job.done.set()
+
+
+def _image_job(path: str, own: str, first: bool = False) -> Optional[_ImageJob]:
+    """The queued or running read of ``path`` for txproject.image_check (one per
+    path; None when the answer is already known)."""
+    if txproject.cached_image_check(path) is not None:
+        return None
+    with _LOCK:
+        job = _IMAGE_JOBS.get(path)
+        if job is None or not job.is_alive():
+            job = _IMAGE_JOBS[path] = _ImageJob(path, own)
+            _IMAGE_QUEUE.append(job)
+        if first and job in _IMAGE_QUEUE:
+            _IMAGE_QUEUE.remove(job)
+            _IMAGE_QUEUE.insert(0, job)
+        if not _IMAGE_WORKER:
+            t = threading.Thread(target=_image_worker, daemon=True, name="xs3-image-check")
+            _IMAGE_WORKER.append(t)
+            t.start()
+    return job
+
+
+def _image_state(path: str) -> dict:
+    """{"state": "retail" | "modified" | "unknown" | "checking" | "error", "message"}."""
+    got = txproject.cached_image_check(path)
+    if got is not None:
+        return got
+    with _LOCK:
+        running = path in _IMAGE_JOBS
+    if not running and path in _IMAGE_ERRORS:
+        return {"state": "error", "message": f"its retail id matches, but the whole image could not be read "
+                                            f"to compare it with the retail disc, so it is not known to be "
+                                            f"untouched ({_IMAGE_ERRORS[path]})"}
+    return {"state": "checking", "message": "reading the whole image to compare it with the retail disc"}
 
 
 def _disc_info(path: str) -> dict:
-    """{"xs1": bool, "rid": str, "build": str} for one .iso, cached per its set's
-    (path, size, mtime) stamps: the retail id covers both discs of a pair."""
+    """{"xs1": bool, "rid": str, "own": str, "build": str} for one .iso, cached per its
+    set's (path, size, mtime) stamps: the retail id covers both discs of a pair,
+    ``own`` is this image's alone (txdiscs.own_id)."""
     os.stat(path)                         # (OSError for a vanished file, as before)
     key = (path,) + _set_stamp(path)
     info = _DISC_INFO.get(key)
     if info is None:
-        info = {"xs1": False, "rid": "", "build": ""}   # "xs1": the key name is the Episode I editor's; here = a known Episode III build
+        info = {"xs1": False, "rid": "", "own": "", "build": ""}   # "xs1": the key name is the Episode I editor's; here = a known Episode III build
         try:
             import txdiscs
             di = txdiscs.info(path)
             if di["ok"]:
                 info["xs1"] = True
                 info["rid"] = txproject.retail_id(path)
+                info["own"] = txdiscs.own_id(path)
                 info["build"] = di.get("build") or ""
         except Exception:
             pass
@@ -356,9 +508,10 @@ def _disc_info(path: str) -> dict:
     return info
 
 
-def detect_discs() -> List[dict]:
+def detect_discs(first: str = "", wait: float = DETECT_WAIT) -> List[dict]:
     """Xenosaga Episode III images (any known build, either disc) in the usual
-    places, the untouched retail image(s) first: [{"path", "retail": bool}]. Other games and
+    places, the untouched retail image(s) first: [{"path", "retail": bool, ...}]
+    (``_classify_discs``). Other games and
     discs are left out (gui.detect_isos keeps the first ten .iso of any
     kind, which can push the right disc off its list)."""
     import gui
@@ -381,8 +534,43 @@ def detect_discs() -> List[dict]:
         except OSError:
             continue
         if info["xs1"]:
-            out.append({"path": s, "retail": info["rid"] in KNOWN_RETAIL_IDS,
+            out.append({"path": s, "rid": info["rid"], "own": info.get("own") or "",
                         "build": {"us": "USA", "jp": "Japan", "proto_2006_05": "May 2006 prototype"}.get(info.get("build"), "")})
+    return _classify_discs(out, wait, first)
+
+
+def _classify_discs(out: List[dict], wait: float, first: str = "") -> List[dict]:
+    """[{"path", "rid", "own", "build"}] -> [{"path", "retail", "content", "confirmed",
+    "note", "build", "disc"}], the retail ones first. ``content``: "retail" (the whole
+    image is the retail disc's) | "modified" (retail ids, other bytes differ: a texture
+    or data mod) | "checking" (its read is not done) | "error" | "changed" (another
+    retail id) | "" (the prototype: a known build with no retail record). ``disc`` =
+    "USA Disc 1" … for an image with a retail record. Waits up to ``wait`` s in all for
+    the whole-image reads, which are queued one at a time, ``first`` (a path: the disc
+    the page has chosen) ahead of the others."""
+    import time
+    deadline = time.monotonic() + max(0.0, wait)
+    order = sorted(out, key=lambda d: d["path"] != first)
+    jobs = [(d, _image_job(d["path"], d["own"], d["path"] == first)) for d in order
+            if d["rid"] in KNOWN_RETAIL_IDS and d["own"] in txproject.RETAIL_IMAGES]
+    for d, t in jobs:
+        if t is not None:
+            t.join(max(0.0, deadline - time.monotonic()))
+    for d in out:
+        rid, own = d.pop("rid"), d.pop("own")
+        rec = txproject.RETAIL_IMAGES.get(own)
+        if rid not in KNOWN_RETAIL_IDS:
+            d.update(retail=False, content="changed", confirmed=False, disc="",
+                     note="a changed copy: its executables or file index are not the retail ones")
+        elif rec is None:           # the May 2006 prototype: a known build, not a retail disc
+            d.update(retail=True, content="", confirmed=False, disc="", note="")
+        else:
+            ic = _image_state(d["path"])
+            # "checking" and "error": listed by its retail id (a slow or failing disk must not
+            # hide the real disc); the page asks again for the answer. Only "retail" was
+            # confirmed by the whole-image read; the page marks only that one as untouched
+            d.update(retail=ic["state"] != "modified", content=ic["state"], note=ic.get("message", ""),
+                     confirmed=ic["state"] == "retail", disc=rec[2])
     out.sort(key=lambda d: not d["retail"])
     return out
 
@@ -415,7 +603,7 @@ def _fonts(iso: str) -> dict:
     return _FONTS[iso]
 
 
-_FAKE_TOK = re.compile(r"(?:⟦[0-9A-Fa-f]{2}⟧)+|<[^<>\n]{1,40}>|\$[a-z]+[0-9A-Fa-f,+\-]*;|\\(?:\d{1,3}|[A-Za-z])|%[-+0-9.]*[dsxXcb]")
+_FAKE_TOK = re.compile(r"(?:⟦[0-9A-Fa-f]{2}⟧)+|<[^<>\n]{1,40}>|\$[a-z]+[0-9A-Fa-f,+\-]*;|\\(?:button\d+|\d{1,3}|[A-Za-z])|%(?:button\d+|[-+0-9.]*[dsxXcb])")
 
 
 def _fake_check(text: str, row: dict) -> dict:
@@ -449,6 +637,10 @@ def check_one(row: dict, text: str, iso: Optional[str], target: Optional[dict] =
     if row.get("lock"):
         return {"ok": False, "errors": [f"locked: {row['lock']}"], "warnings": [],
                 "nbytes": None, "px": None}
+    if target and target.get("kind") == "invalid":
+        return {"ok": False, "errors": [f"the project's language setup is not valid ({target.get('error')}); "
+                                        f"open step 2 (Language setup) and choose the language again"],
+                "warnings": [], "nbytes": None, "px": None}
     tc = _txcodec()
     if tc is None:
         return _fake_check(text, row)
@@ -477,6 +669,28 @@ def check_one(row: dict, text: str, iso: Optional[str], target: Optional[dict] =
     except Exception as exc:
         return {"ok": False, "errors": [f"checker failed: {type(exc).__name__}: {exc}"],
                 "warnings": [], "nbytes": None, "px": None}
+    px_estimate = False
+    if glyphs and row.get("measure") and iso and row.get("font") == tc.FIELD \
+            and (target or {}).get("kind") in ("script-hybrid", "script"):
+        # the drawn letters are measured as "m" ("W" for a wide East Asian letter; nothing for a
+        # combining mark), as /tx/wrap does: about as wide as a drawn glyph, so the line gets a
+        # width, the over-guide warning and Wrap to fit. For a whole new script it is an
+        # estimate (the real advances are known after the build): no over-guide warning
+        try:
+            m = _fonts(iso).get(row["measure"])
+            if m is not None:
+                import unicodedata
+                stand = "".join(_stand_in(c) if c in glyphs else c for c in unicodedata.normalize("NFC", text))
+                data = (tc.from_display(stand, row["font"], row["ctl"], _face(row), keep=stand, ctx=ctx)[0]
+                        if ctx is not None else tc.from_display(stand, row["font"], row["ctl"], _face(row))[0])
+                pxl = _px_lines(tc, m, row, data)
+                if pxl:
+                    res["px_lines"], res["px"] = pxl, max(pxl)
+                    px_estimate = target.get("kind") == "script"
+                    if not px_estimate and row.get("px") and max(pxl) > int(row["px"]):
+                        res.setdefault("warnings", []).append(tc.width_warning(max(pxl), int(row["px"]), row.get("px_kind")))
+        except Exception:
+            pass
     errors = pre_errors + [e for e in res.get("errors", []) if e not in pre_errors]
     warnings = pre_warnings + [w for w in res.get("warnings", []) if w not in pre_warnings]
     if iso and not FAKE and text != row["src"]:
@@ -490,8 +704,16 @@ def check_one(row: dict, text: str, iso: Optional[str], target: Optional[dict] =
            "nbytes": res.get("nbytes"), "px": res.get("px")}
     if glyphs:
         out["glyphs"] = glyphs
+    if px_estimate:
+        out["px_estimate"] = True
     if iso and not FAKE and text != row["src"] and res.get("px_lines"):
+        n_warn = len(out["warnings"])
         _length_warnings(row, res["px_lines"], iso, out)
+        if px_estimate and (target or {}).get("rtl"):
+            out.pop("wide", None)       # /tx/wrap does not break right-to-left lines
+        if px_estimate and (out.get("wide") or len(out["warnings"]) > n_warn):
+            out["warnings"].append("the width of new letters is an estimate here (each counted about as wide "
+                                   "as an \"m\"); the build draws them, then look at this screen in the emulator")
     return out
 
 
@@ -600,8 +822,8 @@ _WORD_RE = re.compile(r"(?:/\[[^\]\n]*\]|<[^<>\n]{1,40}>|[^ ])+")      # a <k tw
 def wrap_text(row: dict, text: str, iso: str, stand_in: str = "") -> str:
     """Break the lines of ``text`` that are wider than the row's width (see
     ``_wrap_width``) at spaces. Lines that fit, and line breaks already there,
-    are kept. ``<...>`` tags are never split. Letters in ``stand_in`` (the few a
-    script-hybrid target adds to the game font) are measured as "m"."""
+    are kept. ``<...>`` tags are never split. Letters in ``stand_in`` (the ones a
+    target draws from a font) are measured as "m" (``_stand_in``)."""
     tc = _txcodec()
     width = _wrap_width(row, iso)
     m = _fonts(iso).get(row.get("measure")) if row.get("measure") else None
@@ -612,7 +834,7 @@ def wrap_text(row: dict, text: str, iso: str, stand_in: str = "") -> str:
 
     def px(line: str) -> int:
         if stand_in:
-            line = "".join("m" if c in stand_in else c for c in line)
+            line = "".join(_stand_in(c) if c in stand_in else c for c in line)
         data = (tc.from_display(line, row["font"], row["ctl"], _face(row), keep=line, ctx=ctx)[0] if ctx is not None
                 else tc.from_display(line, row["font"], row["ctl"], _face(row))[0])
         return m.width_of_bytes(data)
@@ -684,6 +906,14 @@ def _cmap(path: str, face: int = 0) -> Optional[frozenset]:
     return val
 
 
+def _stand_in(c: str) -> str:
+    """What a letter drawn from the target's font is measured as before the build."""
+    import unicodedata
+    if not _drawn(c):
+        return "" if not c.isspace() else c
+    return "W" if unicodedata.east_asian_width(c) in ("W", "F") else "m"
+
+
 def _drawn(c: str) -> bool:
     """A character that needs its own glyph in a font (not a combining mark,
     which the shaper places from its base letter, and not a space)."""
@@ -749,17 +979,7 @@ def _target_row_check(row: dict, text: str, t: dict):
             if miss:
                 errors.append(f"the font {_font_label(fpath, fface)} has no letter for "
                               f"{_char_list(miss)}; pick a font that covers them (step 2)")
-    if t.get("rtl") and not battle and hasattr(tt, "_protect") and hasattr(tt, "_rtl_mid_controls"):
-        body, saved = tt._protect(unicodedata.normalize("NFC", text), row.get("ctl", "c0"))
-        for para in body.split("\n"):
-            m = tt._EDGE_RE.match(para)
-            bad = tt._rtl_mid_controls(m.group(2), saved) if m else []
-            if bad:
-                errors.append(f"right-to-left text cannot carry {', '.join(repr(b) for b in bad[:4])} in "
-                              f"the middle of a line: the line is reordered word by word for display, "
-                              f"so a colour or control code there would end up on other words. Put it "
-                              f"at the start or end of the line, or leave it out")
-                break
+    # (a code in the middle of a right-to-left line is handled by the build: langpack warns)
     # every new letter becomes a glyph code, as in a build, so the codec and
     # the family rules see ordinary text (bytes: 2 a letter in the field font,
     # 1 in the battle grid; the build may differ where letters join)
@@ -813,6 +1033,9 @@ def _png_urls(pngs) -> List[str]:
 def preview_png(row: dict, text: str, iso: str, target: Optional[dict] = None) -> dict:
     """{"pngs": [data URL per line], "png": first, "face": "font0"|"font1"}
     (+ "font_label" when new letters were drawn from the target's font)"""
+    if target and target.get("kind") == "invalid":
+        raise ValueError(f"the project's language setup is not valid ({target.get('error')}): "
+                         f"open step 2 (Language setup)")
     if target and target.get("kind", "builtin") != "builtin" and row["font"] == "field":
         import txtarget as tt
         face = _face(row)
@@ -893,6 +1116,8 @@ def _clean_profile(p: dict) -> dict:
     for k in ("alphabet", "lacking", "sample"):
         out[k] = str(out.get(k) or "")
     out["fonts"] = list(out.get("fonts") or [])
+    import txtarget as tt
+    out["tight"] = out["script"] in tt.TIGHT_SCRIPTS      # the default the build uses (resolve_target)
     for k in ("script_name", "aliases", "region", "regions", "speakers", "notes"):
         if p.get(k):
             out[k] = p[k]
@@ -1125,6 +1350,34 @@ _ODD_WORDS = ("mono", "typewriter", "courier", "black", "narrow", "condensed", "
               "unicode ms", "symbol", "dings", "webdings", "bodoni", "didot", "rounded")
 
 
+_NAME_PART = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
+
+
+def _named_after(name: str, words: List[str]) -> bool:
+    """True when ``name`` (a font family or file name) carries one of ``words``
+    as whole parts of the name: "Noto Sans Cherokee", "NotoSansNKo-Regular" and
+    "Arial Hebrew" are named after Cherokee, N'Ko and Hebrew. A word inside a
+    longer one does not count ("Palatino" is not named after Latin, which used
+    to put that serif face first for every Latin-script language)."""
+    parts = [t.lower() for t in _NAME_PART.findall(name or "")]
+    flat = "".join(parts)
+    starts, ends, n = set(), set(), 0
+    for t in parts:
+        starts.add(n)
+        n += len(t)
+        ends.add(n)
+    for w in words:
+        w = re.sub(r"[^a-z0-9]", "", (w or "").lower())
+        if len(w) < 3:
+            continue
+        i = flat.find(w)
+        while i >= 0:
+            if i in starts and i + len(w) in ends:
+                return True
+            i = flat.find(w, i + 1)
+    return False
+
+
 def rank_fonts(chars: str, prefer: List[str], limit: int = 14) -> List[dict]:
     """Installed faces ranked by how many of ``chars`` they draw; ties go to a
     family named after the language or script (``prefer``), then Noto, then
@@ -1132,7 +1385,7 @@ def rank_fonts(chars: str, prefer: List[str], limit: int = 14) -> List[dict]:
     need = [c for c in dict.fromkeys(chars) if _drawn(c)]
     if not need:
         return []
-    words = [w.lower() for w in prefer if w and len(w) > 2]
+    words = [w for w in prefer if w and len(w) > 2]
     rows = []
     for f in _all_faces():
         cm = f["_cmap"]
@@ -1140,8 +1393,7 @@ def rank_fonts(chars: str, prefer: List[str], limit: int = 14) -> List[dict]:
         if not have:
             continue
         fam = f["family"] or Path(f["path"]).stem
-        named = any(w in (fam + " " + Path(f["path"]).stem).lower().replace(" ", "")
-                    or w in fam.lower() for w in [x.replace(" ", "") for x in words] + words)
+        named = _named_after(fam, words) or _named_after(Path(f["path"]).stem, words)
         low = fam.lower()
         clear = next((i for i, c in enumerate(_CLEAR_FAMILIES) if low.startswith(c)), len(_CLEAR_FAMILIES))
         odd = any(w in low for w in _ODD_WORDS)
@@ -1384,7 +1636,8 @@ def handle_get(handler, path: str, query) -> bool:
         handler._send(200, page_html(), "text/html; charset=utf-8")
         return True
     try:
-        with _scope(q.get("iso") or q.get("usa") or _sole_iso()):   # this request's disc, for this thread only
+        # this request's disc, for this thread only
+        with _scope(q.get("iso") or q.get("usa") or _sole_iso(), strict=path not in _NO_DISC_NEEDED):
             return _get_routes(handler, path, q)
     except txproject.ProjectError as exc:
         return _err(handler, 400, str(exc))
@@ -1410,7 +1663,11 @@ def _get_routes(handler, path: str, q: dict) -> bool:
             handler._send_json(200, cache_info())
             return True
         if path == "/tx/detect":
-            handler._send_json(200, {"discs": [] if FAKE else detect_discs()})
+            try:                     # ?wait=: how long this answer may wait for the whole-image reads
+                wait = min(DETECT_WAIT, max(0.0, float(q.get("wait", DETECT_WAIT))))
+            except ValueError:
+                wait = DETECT_WAIT
+            handler._send_json(200, {"discs": [] if FAKE else detect_discs(q.get("iso", ""), wait)})
             return True
         if path == "/tx/catalog":
             iso = q.get("iso", "")
@@ -1510,8 +1767,8 @@ def _body_target(body: dict) -> Optional[dict]:
         return None
     try:
         t = resolve_target_body(body.get("target"), str(body.get("language") or ""))
-    except Exception:
-        return None
+    except Exception as exc:         # not checked as built in: the row says the setup is broken
+        return {"kind": "invalid", "error": str(exc) or type(exc).__name__}
     return t if t.get("kind", "builtin") != "builtin" else None
 
 
@@ -1584,7 +1841,8 @@ def handle_post(handler, path: str, body_bytes: bytes, content_type: str = "") -
     if not isinstance(body, dict):
         return _err(handler, 400, "body must be a JSON object")
     try:
-        with _scope(body.get("iso") or _sole_iso()):      # this request's disc, for this thread only
+        # this request's disc, for this thread only
+        with _scope(body.get("iso") or _sole_iso(), strict=path not in _NO_DISC_NEEDED):
             return _post_routes(handler, path, body)
     except txproject.ProjectError as exc:
         return _err(handler, 400, str(exc))
@@ -1610,6 +1868,9 @@ def _post_routes(handler, path: str, body: dict) -> bool:
             fp = Path(p).expanduser()
             if fp.suffix.lower() != ".json":
                 return _err(handler, 400, "project files must end in .json")
+            rid_open, lone = "", None    # read before _PROJECT_LOCK: a save never waits on a disc read
+            if isinstance(body.get("project"), dict) and body.get("iso") and not FAKE:
+                rid_open, lone = _open_set(str(body["iso"]))
             with _PROJECT_LOCK:
                 if body.get("create") and fp.exists():
                     return _err(handler, 409, f"{fp} already exists; open it instead")
@@ -1619,6 +1880,17 @@ def _post_routes(handler, path: str, body: dict) -> bool:
                 base = body.get("mtime")
                 if not isinstance(body.get("project"), dict):
                     return _err(handler, 400, "missing project")
+                want = str(body["project"].get("retail_id") or "")
+                if want and rid_open and rid_open != "fake" and want != rid_open \
+                        and lone is not None and want not in lone:
+                    # a project of another disc set is read-only while this set is open: the
+                    # page says so before it saves; this is the same rule for any other caller
+                    handler._send_json(409, {
+                        "error": f"{fp.name} is a project for {set_name(want)}, and the discs open are "
+                                 f"{set_name(rid_open)}: it is read-only here and nothing was saved. Open or "
+                                 f"make a project for these discs (step 2)",
+                        "mismatch": True, "project_set": want, "open_set": rid_open})
+                    return True
                 if not body.get("create") and base and not fp.exists():
                     handler._send_json(409, {"error": f"{fp.name} was deleted or moved since it was opened here; "
                                                       f"not recreated without asking", "gone": True})
@@ -1633,8 +1905,8 @@ def _post_routes(handler, path: str, body: dict) -> bool:
                         "mtime": _mtime(fp)})
                     return True
                 project = body["project"]
-                if not project.get("retail_id") and body.get("iso") and not FAKE:
-                    project["retail_id"] = txproject.retail_id(body["iso"])
+                if not want and rid_open:      # (a disc that is gone gives no id: the save goes on without one)
+                    project["retail_id"] = rid_open
                 backup, backup_error = None, None
                 if not body.get("create") and fp.exists():
                     try:                 # the file as it was, at most every 10 minutes (txbackup)
@@ -1722,12 +1994,16 @@ def _post_routes(handler, path: str, body: dict) -> bool:
             text = str(body.get("text", ""))
             target = _body_target(body)
             kind = (target or {}).get("kind", "builtin")
-            if FAKE or not cat.get("_iso") or kind not in ("builtin", "script-hybrid"):
+            if FAKE or not cat.get("_iso") or kind not in ("builtin", "script-hybrid", "script") or (
+                    kind == "script" and (target or {}).get("rtl")):
                 handler._send_json(200, {"text": text, "changed": False})
                 return True
-            # script-hybrid: the few letters the game font lacks are measured as "m" (about as wide
-            # as the drawn glyph); a new-script target has no widths to measure with
-            stand_in = (target or {}).get("lacking", "") if kind == "script-hybrid" else ""
+            # script-hybrid and a left-to-right new script: the letters the game font lacks are
+            # measured as "m" (about as wide as a drawn glyph; check_one does the same)
+            stand_in = ""
+            if kind in ("script-hybrid", "script"):
+                import txtarget
+                stand_in = txtarget.coverage(text, target, row.get("font") or "field", _face(row))["glyph"]
             new = wrap_text(row, text, str(cat["_iso"]), stand_in)
             handler._send_json(200, {"text": new, "changed": new != text})
             return True
@@ -1861,7 +2137,17 @@ def selftest(iso: Optional[str]) -> int:
         except urllib.error.HTTPError as e:
             return e.code, e.read()
 
-    st, raw = req("GET", "/tx/detect")
+    check(not _named_after("Palatino", ["Latin"]) and not _named_after("Hannotate SC", ["Han"])
+          and _named_after("Noto Sans NKo", ["N'Ko"]) and _named_after("NotoSansCherokee-Regular", ["Cherokee"])
+          and _named_after("Apple SD Gothic Neo", ["Apple SD Gothic Neo"]) and _named_after("Arial Hebrew", ["Hebrew"]),
+          "font ranking: a family is named after a language only by whole name parts (Palatino is not Latin)")
+    check(_stand_in("\u07d3") == "m" and _stand_in("\u6f22") == "W" and _stand_in("\u0651") == ""
+          and _stand_in(" ") == " ", "new letters are measured as m, a wide one as W, a combining mark as nothing")
+    bad = check_one({"id": "x", "src": "Saving...", "font": "field", "ctl": "us"}, "x", None,
+                    {"kind": "invalid", "error": "kind must be ..."})
+    check(not bad["ok"] and "not valid" in bad["errors"][0], "an invalid language setup is an error, not checked as built in")
+    _detect_tests(check)
+    st, raw = req("GET", "/tx/detect?wait=0")
     check(st == 200 and isinstance(json.loads(raw).get("discs"), list), "GET /tx/detect")
     st, page = req("GET", "/editor")
     check(st == 200 and TOKEN.encode() in page and b"__TX_TOKEN__" not in page, "GET /editor injects token")
@@ -1878,6 +2164,35 @@ def selftest(iso: Optional[str]) -> int:
     check(st == 200 and st2 == 200 and rows and len(rows) == cat.get("total"),
           f"GET /tx/catalog main {cat.get('n')} + hidden {hid.get('n')} rows "
           f"({len(raw):,} + {len(raw2):,} B, {time.time() - t0:.2f} s)")
+    # Start of the game (txscreens): the table goes with the main part; the sample catalog has none
+    start = cat.get("start")
+    check(isinstance(start, dict) and isinstance(start.get("screens"), list) and "start" not in hid
+          and (bool(start["screens"]) == bool(iso)),
+          f"the main catalog part carries the start-of-game table ({len((start or {}).get('screens') or [])} screens, "
+          f"{len((start or {}).get('pictures') or [])} pictures)")
+    if iso:
+        import txscreens
+        lang = txscreens.lang_of(rows)
+        scr = {s["key"]: s for s in start.get("screens") or []}
+        ids = {r["id"] for r in rows}
+        check(scr.get("clear") and f"mnu:mnu/{lang}/menutext.txd#0116" in scr["clear"]["ids"]
+              and scr.get("opening") and f"sb:cf/{lang}/8000.sb#0114" in scr["opening"]["ids"]
+              and all(i in ids for s in scr.values() for i in s["ids"] + s["more"]),
+              f"start-of-game screens on this disc ({lang}): the clear data check (Yes 0116), the opening "
+              f"(8000.sb 0114), every id a row of the catalog")
+        with _LOCK:
+            live = next(iter(_CATALOGS.values()), {})
+        first = (live.get("_index") or {}).get(f"mnu:mnu/{lang}/menutext.txd#0833") or {}
+        check(first.get("screen") == "Settings", f"a row on a start-up screen is labelled ({first.get('screen')!r})")
+    import contextlib
+    import io
+    broken = {"rows": [{"id": "mnu:mnu/us/menutext.txd#0833"}, None]}     # a row the table cannot read
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        _decorate_start(broken)
+    check(broken["_start"] is None and broken["rows"] == [{"id": "mnu:mnu/us/menutext.txd#0833"}, None]
+          and "start-of-game table not built" in said.getvalue(),
+          "a failure while building the start-of-game table leaves the catalog as it was, and says so")
     st, legacy = req("GET", f"/tx/catalog?iso={isoq}&part=rows")
     lrows = json.loads(legacy).get("rows", []) if st == 200 else []
     check(sorted(r["id"] for r in lrows) == sorted(r["id"] for r in rows), "part=rows has the same ids")
@@ -1922,6 +2237,42 @@ def selftest(iso: Optional[str]) -> int:
         gone = os.path.join(td, "gone (fr).json")
         st, _ = req("POST", "/tx/project", {"path": gone, "project": b, "mtime": "123"})
         check(st == 409 and not os.path.exists(gone), "a project deleted since it was opened is not recreated")
+        # the disc a save names is gone (its drive unplugged, the file moved): the work still saves
+        was_fake, FAKE = FAKE, False
+        try:
+            gone_iso = os.path.join(td, "Disc 1 (unplugged).iso")
+            pp2 = os.path.join(td, "gone-disc (fr).json")
+            st, _ = req("POST", "/tx/project", {"path": pp2, "create": True, "project": proj, "iso": gone_iso})
+            st2, _ = req("POST", "/tx/backups", {"path": pp2, "action": "list", "iso": gone_iso})
+            st3, raw3 = req("GET", "/tx/languages?q=es&iso=" + quote(gone_iso))
+        finally:
+            FAKE = was_fake
+        check(st == 200 and os.path.exists(pp2) and st2 == 200,
+              f"a project still saves and lists its backups while its disc is gone ({st}, {st2})")
+        check(st3 == 404 and b"no such disc image" in raw3,
+              f"any other request naming a disc that is gone is refused, not answered with the USA rules ({st3})")
+        if iso:
+            # a project of another disc set is read-only while this set is open
+            pp3 = os.path.join(td, "other-set (fr).json")
+            st, raw3 = req("POST", "/tx/project", {"path": pp3, "create": True, "iso": iso,
+                                                   "project": dict(proj, retail_id="0" * 40)})
+            j3 = json.loads(raw3) if raw3 else {}
+            check(st == 409 and j3.get("mismatch") and not os.path.exists(pp3) and "read-only" in j3.get("error", ""),
+                  f"a save of a project made for another disc set is refused ({st}: {j3.get('error', '')[:70]}…)")
+            try:
+                import txdiscs
+                lone_ids = txdiscs.lone_ids(iso)
+            except Exception:                                   # noqa: BLE001
+                lone_ids = []
+            if lone_ids:
+                st, _ = req("POST", "/tx/project", {"path": pp3, "create": True, "iso": iso,
+                                                    "project": dict(proj, retail_id=lone_ids[0])})
+                check(st == 200, f"a project made while one disc was found alone still saves on the pair ({st})")
+            pp4 = os.path.join(td, "no-id (fr).json")
+            st, raw3 = req("POST", "/tx/project", {"path": pp4, "create": True, "iso": iso,
+                                                   "project": dict(proj, retail_id="")})
+            check(st == 200 and json.loads(raw3)["project"]["retail_id"] == cat.get("retail_id"),
+                  "a project saved without a retail id gets the open set's")
         bad = dict(proj, translations={**proj["translations"], "sb:nope#0001": {"text": "x", "state": "done"}})
         st, raw = req("POST", "/tx/preflight", {"project": bad, "iso": iso})
         pf = json.loads(raw) if st == 200 else {}
@@ -1931,8 +2282,9 @@ def selftest(iso: Optional[str]) -> int:
         st2, raw = req("POST", "/tx/import-tsv", {"tsv": tsv.decode("utf-8"), "project": txproject.new_project("fr")})
         back = json.loads(raw) if st2 == 200 else {}
         check(st == 200 and back.get("applied") == 1 and
-              back["project"]["translations"][edit["id"]]["text"] == "Élan « ¿sí? »\nœ",
-              f"TSV export/import round-trip ({back.get('problems')})")
+              back["project"]["translations"][edit["id"]] == {"text": "Élan « ¿sí? »\nœ", "state": "done"}
+              and tsv.decode("utf-8").splitlines()[0].split("\t")[3:] == ["state"],
+              f"TSV export/import round-trip, the state column with it ({back.get('problems')})")
     st, raw = req("POST", "/tx/group", {"op": "format", "items": [[1, "a\nb"], [2, "c"]]})
     txt = json.loads(raw)["text"]
     st2, raw = req("POST", "/tx/group", {"op": "parse", "text": "noise\n" + txt})
@@ -1997,6 +2349,19 @@ def selftest(iso: Optional[str]) -> int:
         kinds = {l["code"]: l["kind"] for l in langs}
         check(len(langs) > 300 and (kinds.get("es") == "builtin" if usa else kinds.get("ja") == "builtin"),
               f"GET /tx/languages: {len(langs)} languages, kinds decided for this disc")
+        # joining letters touch: the list carries the default, the page knows the same scripts,
+        # and the project's own setting reaches the target the preview and the build use
+        import txtarget as _tt
+        tights = {l["code"]: l.get("tight") for l in langs}
+        m = re.search(r"const TIGHT_SCRIPTS = new Set\(\[([^\]]*)\]\)", page.decode("utf-8"))
+        page_set = set(re.findall(r"'(\w+)'", m.group(1))) if m else set()
+        check(tights.get("ar") is True and tights.get("hi") is True and tights.get("ru") is False
+              and page_set == set(_tt.TIGHT_SCRIPTS)
+              and resolve_target_body({"code": "ar"})["tight"] is True
+              and resolve_target_body({"code": "ar", "tight": False})["tight"] is False
+              and resolve_target_body({"code": "ru", "tight": True})["tight"] is True,
+              f"letters touch: on by default for joining scripts (ar, hi), off for ru; the page's script list is "
+              f"txtarget's; a project's own setting wins ({sorted(page_set ^ set(_tt.TIGHT_SCRIPTS))})")
         st, raw = req("POST", "/tx/target-preview", {"iso": iso, "target": {"code": "es" if usa else "ja"},
                                                      "text": good})
         tp = json.loads(raw) if st == 200 else {}
@@ -2033,6 +2398,60 @@ def selftest(iso: Optional[str]) -> int:
             check(w.get("changed") and "\n" in w.get("text", "") and (r1.get("px") or 9999) <= wide["px"],
                   f"Wrap to fit breaks a long line at the traced box width ({wide['px']} px; widest line now "
                   f"{r1.get('px')} px)")
+            # letters drawn from a font are measured too (each as an "m"): French gets a width,
+            # the over-guide warning and Wrap to fit; a new script gets an estimate
+            import txtarget as _tt
+            fm = _fonts(iso)[_face(wide)]
+
+            def chk(text, target, lang):
+                st, raw = req("POST", "/tx/check", {"items": [{"id": wide["id"], "text": text}], "iso": iso,
+                                                     "language": lang, "target": target})
+                return json.loads(raw)["results"][wide["id"]] if st == 200 else {}
+
+            def wrap(text, target, lang):
+                st, raw = req("POST", "/tx/wrap", {"id": wide["id"], "text": text, "iso": iso,
+                                                    "language": lang, "target": target})
+                return json.loads(raw) if st == 200 else {}
+            frt = {"code": "fr"}
+            want = fm.width_of_bytes(txcodec.from_display("Cmur", wide["font"], wide["ctl"], _face(wide),
+                                                          keep="Cmur", ctx=txcodec.context(iso))[0])
+            rf = chk("C\u0153ur", frt, "fr")
+            check(rf.get("px") == want and want > 0 and not rf.get("px_estimate"),
+                  f"a French line with \u0153 has a width: the letter counts as an m ({rf.get('px')} px)")
+            long_fr = ("c\u0153ur fid\u00e8le " * 40).strip()
+            rf2, wf = chk(long_fr, frt, "fr"), wrap(long_fr, frt, "fr")
+            rf3 = chk(wf.get("text", ""), frt, "fr")
+            check(rf2.get("wide") is True and any("px wide; past" in x for x in rf2.get("warnings", []))
+                  and wf.get("changed") and wf.get("text", "").replace("\n", " ") == long_fr
+                  and (rf3.get("px") or 9999) <= wide["px"],
+                  f"a long French line with \u0153 gets the over-guide warning and Wrap to fit "
+                  f"({rf2.get('px')} px, wrapped to {rf3.get('px')} px; guide {wide['px']})")
+            if usa:
+                rut = {"code": "ru", "kind": "script", "font": str(_tt.BUNDLED_FONT)}
+                long_ru = ("\u041f\u0440\u0438\u0432\u0435\u0442 \u043c\u0438\u0440 " * 40).strip()
+                rr, wr = chk(long_ru, rut, "ru"), wrap(long_ru, rut, "ru")
+                check(rr.get("px_estimate") and (rr.get("px") or 0) > wide["px"] and rr.get("wide") is True
+                      and not any("px wide; past" in x for x in rr.get("warnings", []))
+                      and any("estimate here" in x for x in rr.get("warnings", [])) and wr.get("changed"),
+                      f"a new-script line gets an estimated width ({rr.get('px')} px): a note that it is an "
+                      f"estimate, no over-guide warning, and Wrap to fit")
+            art = {"code": "ar", "kind": "script", "rtl": True, "script": "Arab", "font": str(_tt.BUNDLED_FONT)}
+            long_ar = ("\u0645\u0631\u062d\u0628\u0627 " * 40).strip()
+            ra, wa = chk(long_ar, art, "ar"), wrap(long_ar, art, "ar")
+            check(ra.get("px_estimate") and ra.get("px") and not ra.get("wide") and wa.get("changed") is False,
+                  f"a right-to-left line gets an estimated width and no Wrap to fit ({ra.get('px')} px)")
+        st, raw = req("POST", "/tx/check", {"items": [{"id": edit["id"], "text": edit["src"]}], "iso": iso,
+                                            "language": "fr", "target": {"code": "fr", "kind": "nonsense"}})
+        rb = json.loads(raw)["results"][edit["id"]] if st == 200 else {}
+        check(rb.get("ok") is False and "not valid" in (rb.get("errors") or [""])[0],
+              f"a broken language setup is reported on the line, not checked as built in ({(rb.get('errors') or ['?'])[0][:60]}…)")
+        # this image against the retail disc, whole (read once; the answer is kept in the cache folder)
+        me = str(Path(iso).expanduser().resolve())
+        di = _disc_info(me)
+        d = _classify_discs([{"path": me, "rid": di["rid"], "own": di["own"], "build": ""}], 600)[0]
+        check(d["content"] in ("retail", "modified", "") and (d["confirmed"] or d["content"] != "retail"),
+              f"the whole image against the retail disc: {d['content'] or 'no retail record'} "
+              f"({d['disc'] or 'not a retail disc'}; {d['note']})")
     st, raw = req("GET", "/tx/cache")
     ci = json.loads(raw) if st == 200 else {}
     st2, _ = req("POST", "/tx/cache/clear", {}, token=False)
@@ -2042,6 +2461,115 @@ def selftest(iso: Optional[str]) -> int:
     srv.shutdown()
     print("selftest", "passed" if ok else "FAILED")
     return 0 if ok else 1
+
+
+def _detect_tests(check) -> None:
+    """A copy whose retail ids are retail but whose bytes differ (a texture mod) is
+    listed as changed; a slow read is listed as "checking", not held up; the reads
+    run one at a time."""
+    import tempfile
+    import time
+    import zlib
+    saved = (txproject.IMAGE_CHECK_CACHE, dict(txproject.RETAIL_IMAGES), set(KNOWN_RETAIL_IDS),
+             dict(txproject._IMAGE_CHECKS), txproject.image_crc32)
+    gate = threading.Event()
+    with tempfile.TemporaryDirectory() as td:
+        try:
+            txproject.IMAGE_CHECK_CACHE = Path(td) / "image-check.json"
+            body = bytes(range(256)) * 32
+            rid, own = "e" * 40, "d" * 40           # a set of two discs, and one disc's own id
+            txproject.RETAIL_IMAGES[own] = (len(body), zlib.crc32(body), "Test Disc 1")
+            KNOWN_RETAIL_IDS.add(rid)
+            fps = {n: os.path.join(td, n + ".iso") for n in ("retail", "texmod", "patched", "slow", "proto")}
+            for n, fp in fps.items():
+                with open(fp, "wb") as fh:
+                    fh.write(body if n != "texmod" else body[:3000] + b"\x01" + body[3001:])
+
+            def disc(n, r=rid, o=own):
+                return {"path": fps.get(n, n), "rid": r, "own": o, "build": "USA"}
+            got = {Path(d["path"]).stem: d for d in _classify_discs(
+                [disc("texmod"), disc("retail"), disc("patched", "0" * 40, "1" * 40), disc("proto", rid, "2" * 40)], 10)}
+            check(got["retail"]["retail"] and got["retail"]["content"] == "retail" and got["retail"]["disc"] == "Test Disc 1",
+                  "detect: the untouched image is listed as retail, with the disc it is")
+            check(not got["texmod"]["retail"] and got["texmod"]["content"] == "modified"
+                  and "in-place" in got["texmod"]["note"],
+                  f"detect: a texture-modded copy (retail ids unchanged) is a changed copy ({got['texmod']['note'][:60]})")
+            check(not got["patched"]["retail"] and got["patched"]["content"] == "changed",
+                  "detect: a copy with another retail id is a changed copy")
+            check(got["proto"]["retail"] and not got["proto"]["confirmed"] and got["proto"]["content"] == "",
+                  "detect: a known build with no retail record (the prototype) is listed as before, never confirmed")
+
+            def slow_crc(path, progress=None):
+                gate.wait(30)
+                return saved[4](path, progress)
+            txproject.image_crc32 = slow_crc
+            t = time.time()
+            d = _classify_discs([disc("slow")], 0.3)[0]
+            check(d["content"] == "checking" and d["retail"] and not d["confirmed"] and time.time() - t < 3,
+                  f"detect: a slow read is listed as checking within the wait ({time.time() - t:.2f} s)")
+            with _LOCK:
+                job = _IMAGE_JOBS.get(fps["slow"])
+            gate.set()
+            if job is not None:
+                job.join(10)
+            d = _classify_discs([disc("slow")], 0.3)[0]
+            check(d["content"] == "retail", "detect: the next detect has the finished answer")
+            gone = os.path.join(td, "gone.iso")
+            with open(gone, "wb") as fh:
+                fh.write(body)
+
+            def broken(path, progress=None):
+                raise OSError("Input/output error")
+            txproject.image_crc32 = broken
+            d = _classify_discs([disc(gone)], 5)[0]
+            check(d["content"] == "error" and d["retail"] and not d["confirmed"] and "Input/output" in d["note"]
+                  and "not known to be untouched" in d["note"],
+                  f"detect: an image that cannot be read says so, and is not confirmed retail ({d['content']})")
+            check(got["retail"]["confirmed"] and not got["texmod"]["confirmed"],
+                  "detect: only a disc the whole-image read found untouched is confirmed")
+            # the reads run one at a time, the disc asked for first ahead of the others
+            gate2 = threading.Event()
+            seen: List[str] = []
+            active = [0, 0]
+
+            def one_at_a_time(path, progress=None):
+                with _LOCK:
+                    active[0] += 1
+                    active[1] = max(active[1], active[0])
+                seen.append(Path(path).stem)
+                gate2.wait(10)
+                with _LOCK:
+                    active[0] -= 1
+                return zlib.crc32(body)
+            txproject.image_crc32 = one_at_a_time
+            names = ("q1", "q2", "q3")
+            qs = {n: os.path.join(td, n + ".iso") for n in names}
+            for fp in qs.values():
+                with open(fp, "wb") as fh:
+                    fh.write(body)
+            ds = _classify_discs([disc(qs[n]) for n in names], 0.3, first=qs["q3"])
+            time.sleep(0.2)
+            gate2.set()
+            for n in names:
+                with _LOCK:
+                    job = _IMAGE_JOBS.get(qs[n])
+                if job is not None:
+                    job.join(10)
+            check(active[1] == 1 and seen[:1] == ["q3"] and sorted(seen) == sorted(names)
+                  and all(d["content"] == "checking" for d in ds),
+                  f"detect: whole-image reads run one at a time, the chosen disc first ({seen}, at most {active[1]})")
+        finally:
+            gate.set()
+            for job in list(_IMAGE_JOBS.values()):
+                job.join(10)
+            txproject.IMAGE_CHECK_CACHE = saved[0]
+            txproject.RETAIL_IMAGES.clear()
+            txproject.RETAIL_IMAGES.update(saved[1])
+            KNOWN_RETAIL_IDS.clear()
+            KNOWN_RETAIL_IDS.update(saved[2])
+            txproject._IMAGE_CHECKS.clear()
+            txproject._IMAGE_CHECKS.update(saved[3])
+            txproject.image_crc32 = saved[4]
 
 
 def selftest_two(usa: str, jp: str, rounds: int = 40) -> int:

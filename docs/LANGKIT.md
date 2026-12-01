@@ -48,15 +48,24 @@ Chinese characters are sized like the Japanese release's kanji.
 |---|---|
 | ![Hindi in the first dialogue box: Devanagari with conjuncts and vowel signs](images/editor/xs3-ingame-editor-hindi-dialogue.jpg) | ![Traditional Chinese in the first dialogue box](images/editor/xs3-ingame-editor-chinese-dialogue.jpg) |
 | *Hindi (Kohinoor Devanagari)* | *Traditional Chinese (Hiragino Sans GB)* |
-| ![Arabic in the first dialogue box, joined and right to left](images/editor/xs3-ingame-editor-arabic-dialogue.jpg) | ![Cherokee syllabary in the first dialogue box](images/editor/xs3-ingame-editor-cherokee-dialogue.jpg) |
+| ![Arabic in the first dialogue box, joined and right to left](images/editor/xs3-ingame-editor-arabic-joined-dialogue.jpg) | ![Cherokee syllabary in the first dialogue box](images/editor/xs3-ingame-editor-cherokee-dialogue.jpg) |
 | *Arabic, joined and right to left* | *Cherokee syllabary* |
+| ![The Settings menu in Arabic, every word joined](images/editor/xs3-ingame-editor-arabic-joined-settings.jpg) | ![N'Ko in the first dialogue box, joined, with its Arabic comma and question mark](images/editor/xs3-ingame-editor-nko-dialogue.jpg) |
+| *Arabic menus* | *N'Ko, joined* |
+
+Joining scripts are drawn joined in the game. For Arabic, Syriac, N'Ko,
+Adlam, Mandaic, Hanifi Rohingya, Mongolian, Devanagari, Bengali and
+Gurmukhi the build asks the font which sides of each letter join and
+closes the gap there; letters that do not join keep their small gap, as in
+print.
 
 ### Room for large alphabets
 
 Korean, Chinese, Japanese, Amharic and the Indic scripts need thousands of
-letters for a whole game. The game's font has 174 free cells as shipped.
-When a project needs more, the build opens the font's kanji rows, the same
-way the Japanese release reads its text, which gives about 3,400 cells.
+letters for a whole game. The game's font has 174 free cells (slots for letters) as shipped.
+When a project needs more, the build opens the font's kanji rows (the
+slots that hold Japanese characters), the same way the Japanese release
+reads its text, which gives about 3,400 cells.
 For a whole game in Chinese, it can also reuse accented-letter cells that
 no line of the project still draws. Letters of scripts like Hindi or Arabic
 that land in the fixed-width kanji cells keep their natural spacing. The
@@ -126,7 +135,8 @@ tucked away. When a townsperson waits for a keyword, the editor keeps the
 keyword in step with the word in their line.
 
 Your work saves as you type, with automatic backups and checkpoints you can
-go back to. For spreadsheets, there is TSV export and import.
+go back to. For spreadsheets, there is TSV export and import (TSV is a plain table
+file that spreadsheet apps open).
 
 ## Battle text
 
@@ -138,14 +148,16 @@ Battle text is in the editor too:
 * **Battle messages and banners** from the battle scripts.
 * **Battle voice subtitles.**
 
-The battle HUD's bitmap letters are pictures rather than text. The
+The small letters on the battle screen (the HUD) are pictures rather than
+text. The
 `statfont-export` and `statfont-import` commands handle those.
 
 ## Getting it
 
-* **On its own:** download
-  `Xenosaga3-Translation-Editor-<version>-win64.zip` from the
-  [releases page](https://github.com/LinuxJessi/Xenosaga3PythonExtractor/releases).
+* **On its own:** the editor has its own download,
+  `Xenosaga3-Translation-Editor-<version>-win64.zip`, on the
+  [releases page](https://github.com/LinuxJessi/Xenosaga3PythonExtractor/releases)
+  from the next release on (v0.2.4 came before the editor).
   On macOS, `python build.py --editor` builds
   `Xenosaga-III-Translation-Editor.app`. Double-click it and the editor opens
   in your browser, ready to go.
@@ -155,9 +167,13 @@ The battle HUD's bitmap letters are pictures rather than text. The
 * **From the extractor app:** use the **Translation editor** button in the
   header.
 
-The editor lives at `http://127.0.0.1:21389/editor`. It uses the same
+The editor lives at `http://localhost:21389/editor`. It uses the same
 address every time, so your browser remembers your disc and project between
 sessions.
+
+**New here?** The [beginner's guide](TRANSLATING-GUIDE.md) walks through
+every step, from the first double-click to your translation running in the
+game. The **Guide** link at the top of the editor opens it.
 
 ## How it is tested
 

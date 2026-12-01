@@ -1,5 +1,17 @@
 # How the code is organized
 
+**Who this page is for.** This page is for people who want to read or change
+the kit's Python code. You do not need it to use the kit; the app and the
+other pages cover that.
+
+**What's here:**
+
+* the design rules every module follows;
+* how the modules stack, from reading the disc up to the app;
+* what each module does;
+* how the app builds its cards from the command line;
+* where to start reading for a given goal, and how the kit is packaged.
+
 A tour for someone who has never seen the kit: what each module does, how
 they stack, and where to start when you want to change something. Byte
 layouts are in [FORMATS.md](FORMATS.md); what `browse` writes is in
@@ -182,6 +194,7 @@ has the reference and the list of what differs from the Episode I files.
 | `txtarget.py` | 1443 | what a language needs on the open disc; the font for a few missing letters (`fonts/DejaVuSans.ttf`); the new-letter build and preview through `langpack` |
 | `txsource.py` | 431 | the Japanese original beside each USA row, on `align.py` |
 | `txspeakers.py` | 84 | generates `txspeakers.json` (Japanese speaker to USA speaker) from the discs |
+| `txscreens.py` | 333 | the first screens of a new game in play order, each with the rows seen on it in the game: the editor's *Start of the game* group |
 | `txbuild.py` | 914 | the build and its read-back; `tx-build`, `tx-catalog`, `tx-selftest`, `tx-cache`; the editor's self-tests |
 
 ### Writing back

@@ -327,7 +327,8 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px minma
 .tok { display: inline-block; font-family: var(--mono); font-size: 11px; line-height: 1.3;
   padding: 0 4px; margin: 0 1px; border-radius: 2px; vertical-align: 2px; user-select: all;
   background: rgba(255, 157, 58, 0.16); color: #ffc48a; border: 1px solid rgba(255, 157, 58, 0.3); }
-.tok.tag2 { background: rgba(93, 213, 255, 0.12); color: #9ee6ff; border-color: rgba(93, 213, 255, 0.3); }
+.origtext.pick .tok { cursor: pointer; }
+.origtext.pick .tok:hover { filter: brightness(1.35); }
 .tok.fmt { background: rgba(98, 255, 161, 0.1); color: #a9ffcb; border-color: rgba(98, 255, 161, 0.28); }
 .nl { color: var(--muted); opacity: 0.8; font-size: 11px; user-select: none; }
 
@@ -338,6 +339,7 @@ textarea.tl { width: 100%; min-height: 110px; max-height: 50vh; resize: vertical
   border-color: var(--border-strong); background: #050b15; }
 textarea.tl.draft { border-color: rgba(255, 193, 93, 0.5); }
 textarea.tl::placeholder { color: #6e8aab; }
+textarea.tl[readonly] { opacity: 0.75; cursor: not-allowed; }
 .edbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .edbar .grow { flex: 1; }
 .edbar .hint { color: var(--muted); font-size: 11px; }
@@ -365,6 +367,7 @@ textarea.tl::placeholder { color: #6e8aab; }
 .msgs { font-size: 12px; margin: 0; padding-left: 16px; }
 .msgs li.e { color: var(--err); }
 .msgs li.w { color: var(--warn); }
+.msgs li.n { color: var(--muted); }
 .pvsec { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; }
 .pvsec h4 { margin: 0; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
 .pvsec h4 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
@@ -482,9 +485,14 @@ textarea.tl::placeholder { color: #6e8aab; }
   background: rgba(93, 213, 255, 0.03); flex-shrink: 0; max-height: 42%; overflow-y: auto; }
 .fs-quick[hidden] { display: none; }
 .fs-quick span { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; }
-.fs-quick a.retail { color: var(--ok); border-color: rgba(98, 255, 161, 0.45); max-width: 100%; }
-.fs-quick a.copy { color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fs-quick a small { color: var(--muted); margin-left: 6px; font-size: 10.5px; }
+.fs-quick .qhint { text-transform: none; letter-spacing: 0; }
+/* a found disc: a long name gives way (ellipsis); the USA / Japan tag after it always shows */
+.fs-quick a.retail, .fs-quick a.copy { display: inline-flex; align-items: baseline; max-width: 100%; }
+.fs-quick a.retail { color: var(--ok); border-color: rgba(98, 255, 161, 0.45); }
+.fs-quick a.copy { color: var(--muted); }
+.fs-quick a .qn { color: inherit; font-size: inherit; text-transform: none; letter-spacing: 0; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-quick a small { color: var(--muted); margin-left: 6px; font-size: 10.5px; flex: none; }
 .fs-quick .qrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; }
 .modal-error { padding: 8px 18px; color: var(--err); font-size: 12px; background: rgba(255, 110, 127, 0.06);
   border-bottom: 1px solid rgba(255, 110, 127, 0.2); }
@@ -643,12 +651,14 @@ textarea.tl[dir=rtl] { text-align: right; }
 .frow .fc.ok { color: var(--ok); }
 .ltry { margin-top: 8px; min-height: 40px; padding: 8px; background: #000; border-radius: 5px; display: flex; flex-direction: column; gap: 4px; overflow: auto; }
 .ltry img { image-rendering: pixelated; max-width: 100%; align-self: flex-start; }
+.ltry.stale img { opacity: .35; }
 .lmsg { font-size: 12px; color: var(--muted); }
 .lmsg.e { color: var(--err, #ff6b6b); }
 .dim { color: var(--muted); font-size: 12px; }
 .mono { font-family: var(--mono); font-size: 11.5px; }
 /* ---- simple / advanced ---- */
 body:not(.adv) .advonly { display: none !important; }
+body.adv .simponly { display: none !important; }
 .advsw { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: var(--muted); font-size: 12px;
   letter-spacing: 0.06em; user-select: none; margin-right: 14px; }
 .advsw input { position: absolute; opacity: 0; pointer-events: none; }
@@ -668,6 +678,12 @@ body:not(.adv) .advonly { display: none !important; }
 .tn.cat .lbl .sm2 { display: block; font-weight: 400; font-size: 11px; color: var(--muted); letter-spacing: 0; }
 .tn.spk .lbl { font-weight: 600; }
 .tnote { padding: 4px 14px 8px; font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+.tn.grp.scr .lbl { font-family: var(--sans); font-size: 12px; white-space: normal; line-height: 1.3; }
+.pics h4 { margin: 12px 0 4px; font-size: 13px; color: var(--accent-warm, #e9b56b); }
+.pics ul { margin: 0 0 4px; padding-left: 18px; }
+.pics li { margin: 3px 0; }
+.pics .muted { color: var(--muted); font-family: var(--mono); font-size: 11.5px; }
+.pics p { line-height: 1.45; margin: 8px 0; }
 </style>
 </head>
 <body>
@@ -675,6 +691,7 @@ body:not(.adv) .advonly { display: none !important; }
   <div class="hrow">
     <h1><span>Xenosaga</span><span class="i"> III</span><span class="sep">·</span><span class="sub">TRANSLATION EDITOR</span></h1>
     <a class="back" href="/">&larr; Extractor cards</a>
+    <a class="back" href="https://github.com/LinuxJessi/Xenosaga3PythonExtractor/blob/main/docs/TRANSLATING-GUIDE.md" target="_blank" rel="noopener" title="The beginner's guide: every step, with pictures (opens in a new tab)">Guide</a>
     <span class="spacer"></span>
     <label class="advsw" title="Simple shows only what you need to translate. Advanced adds ids, fonts, byte limits, spreadsheets (TSV) and the hidden debug lines."><input type="checkbox" id="advanced"><span class="trk"><i></i></span><span>Advanced</span></label>
     <span class="from" id="fromlbl" title="What you translate from: the text of the discs you opened, or (USA discs) the Japanese of the Japan discs (step 2, Language setup)">Translating from <b>English</b> (this disc set)</span>
@@ -722,7 +739,7 @@ body:not(.adv) .advonly { display: none !important; }
           <button class="mi" id="btn-copygrp" role="menuitem"><span>Copy group for translation</span><small>this group's untranslated lines, numbered, to the clipboard</small></button>
           <button class="mi" id="btn-pastegrp" role="menuitem"><span>Paste translations into group…</span><small>the numbered lines back, with a preview first</small></button>
           <div class="msep"></div>
-          <button class="mi advonly" id="btn-tsv-in" role="menuitem"><span>Import TSV…</span><small>id · source · translation, from a spreadsheet</small></button>
+          <button class="mi advonly" id="btn-tsv-in" role="menuitem"><span>Import TSV…</span><small>id · source · translation · state, from a spreadsheet</small></button>
           <button class="mi advonly" id="btn-tsv-out" role="menuitem"><span>Export TSV</span><small>the whole project as a spreadsheet file</small></button>
           <div class="msep"></div>
           <button class="mi" id="btn-cache" role="menuitem" title="Reading a disc set takes about half a minute, so the result is kept in this folder; nothing of your project is in it"><span>Clear the editor's cache</span><small id="cache-info">where the read disc text is kept</small></button>
@@ -827,6 +844,7 @@ const S = {
          font_auto: 'DejaVu Sans (comes with the kit)'},
   source: {id: 'en-usa'}, fontLabel: '', ja: null, jaMsg: '',
   adv: false, treeView: 'type', spk: [], spkShow: 60,
+  start: null, startList: [], screenOf: new Map(), startClosed: false,
 };
 const GRP_STEP = 150;
 let building = false;          // a build job is running: Build stays disabled
@@ -853,10 +871,10 @@ function h(tag, props, ...kids) {
 function store(k, v) { try { localStorage.setItem('xs3tx.' + k, JSON.stringify(v)); } catch (_) {} }
 function recall(k, d) { try { const v = localStorage.getItem('xs3tx.' + k); return v === null ? d : JSON.parse(v); } catch (_) { return d; } }
 let toastT = null;
-function toast(msg, isErr) {
+function toast(msg, isErr, ms) {
   const t = $('toast'); t.textContent = msg; t.className = 'show' + (isErr ? ' e' : '');
   t.style.bottom = (($('drawer') ? $('drawer').offsetHeight : 0) + 14) + 'px';   // never over the build log
-  clearTimeout(toastT); toastT = setTimeout(() => { t.className = ''; }, isErr ? 5000 : 2200);
+  clearTimeout(toastT); toastT = setTimeout(() => { t.className = ''; }, ms || (isErr ? 5000 : 2200));
 }
 function fmtSize(b) {
   if (b < 1024) return b + ' B';
@@ -898,14 +916,14 @@ function listText(s) { return flat(s.replace(/(?:⟦[0-9A-Fa-f]{2}⟧)+/g, '⟦�
 function plural(n, w) { return fmtN(n) + ' ' + w + (n === 1 ? '' : 's'); }
 
 // protected tokens, same classes as txcodec.protected_tokens
-const TOK_RE = /((?:⟦[0-9A-Fa-f]{2}⟧)+|<[^<>\n]{1,40}>|\$[a-z]+[0-9A-Fa-f,+\-]*;|\\(?:\d{1,3}|[A-Za-z])|%[-+0-9.]*[dsxXcb])/g;
+const TOK_RE = /((?:⟦[0-9A-Fa-f]{2}⟧)+|<[^<>\n]{1,40}>|\$[a-z]+[0-9A-Fa-f,+\-]*;|\\(?:button\d+|\d{1,3}|[A-Za-z])|%(?:button\d+|[-+0-9.]*[dsxXcb]))/g;
 function renderSrc(text) {
   const frag = document.createDocumentFragment();
   const parts = text.split(TOK_RE);
   parts.forEach((p, i) => {
     if (!p) return;
     if (i % 2) {
-      const cls = p.startsWith('/[') ? 'tok tag2' : p.startsWith('%') || p.startsWith('\\') ? 'tok fmt' : 'tok';
+      const cls = p.startsWith('%') || p.startsWith('\\') ? 'tok fmt' : 'tok';
       frag.appendChild(h('span', {class: cls, contenteditable: 'false', title: 'protected: keep it in the translation', text: p}));
     } else {
       const lines = p.split('\n');
@@ -925,12 +943,19 @@ function hasTokens(text) { TOK_RE.lastIndex = 0; const m = TOK_RE.test(text); TO
 // S.lang    = how to show it: {code, name, endonym, kind, script_name, lacking, sample, custom}
 // S.source  = {id: 'en-usa'} or {id: 'ja-jp', path: <a Japan disc ISO>}
 const TARGET_KEYS = ['code', 'kind', 'script', 'language', 'rtl', 'font', 'face', 'px', 'baseline', 'xscale',
-  'align', 'wrap', 'battle_font', 'battle_face', 'battle_px', 'battle_baseline', 'battle_xscale'];
+  'align', 'wrap', 'tight', 'unlock', 'battle_font', 'battle_face', 'battle_px', 'battle_baseline', 'battle_xscale'];
+// keys only a project file sets (the Language setup has no control for them)
+const HAND_KEYS = ['px', 'baseline', 'xscale', 'wrap', 'unlock', 'battle_font', 'battle_face', 'battle_px', 'battle_baseline', 'battle_xscale'];
 function cleanTarget(t) {
   const o = {};
   for (const k of TARGET_KEYS) if (t && t[k] !== undefined && t[k] !== null && t[k] !== '') o[k] = t[k];
   return o;
 }
+// joining letters touch (txtarget "tight"): the project's own setting, else the language's default
+// (txtarget.TIGHT_SCRIPTS, sent as lang.tight; the set below is for a custom language read back)
+const TIGHT_SCRIPTS = new Set(['Arab', 'Syrc', 'Nkoo', 'Adlm', 'Mand', 'Rohg', 'Mong', 'Deva', 'Beng', 'Guru']);
+function tightDefault(t, l) { return l && l.tight !== undefined && l.tight !== null ? !!l.tight : TIGHT_SCRIPTS.has((t && t.script) || (l && l.script) || ''); }
+function tightOf(t, l) { return t && typeof t.tight === 'boolean' ? t.tight : tightDefault(t, l); }
 function langCode() { return (S.target && S.target.code) || 'fr'; }
 function langName() { return (S.lang && S.lang.name) || langCode(); }
 function langLabel() { const l = S.lang || {}; return l.endonym || l.name || langCode(); }
@@ -973,12 +998,13 @@ function autoFont(lang) { return !!lang && lang.ready === 'auto'; }
 function autoFontLabel() { return S.lang && S.lang.font_auto ? S.lang.font_auto : 'the kit\'s font'; }
 function syncLangUi() {
   updateOutDefault(); updateSteps(); updateFromLabel();
-  const lab = document.querySelector('.talabel .ln'); if (lab) lab.textContent = langLabel();
+  const lab = document.querySelector('.talabel .ln'); if (lab) lab.textContent = S.proj ? langLabel() : 'no project yet';
 }
 function updateFromLabel() {
   const f = $('fromlbl');
+  // no project yet: no language has been chosen, so none is named
   f.replaceChildren('Translating from ', h('b', {text: srcName()}), srcIsJa() ? ' (Japan discs)' : ' (this disc set)',
-    ' into ', h('b', {text: langLabel()}));
+    ...(S.proj ? [' into ', h('b', {text: langLabel()})] : [' · no project yet (step 2)']));
   $('origsub').textContent = (srcIsJa() ? 'Japanese, English beneath' : baseName()) + ' · click a line to translate it';
 }
 async function profileFor(code) {
@@ -1196,8 +1222,10 @@ async function openSetup({mode, prev}) {
     w.lang = Object.assign({}, p);
     const t = {code: p.code, kind: p.kind, script: p.script || undefined, rtl: !!p.rtl};
     if (p.custom) { t.language = p.code !== 'other' ? p.code : undefined; t.sample = p.sample; }
-    if (keepFont || prevCode === p.code) { ['font', 'face', 'align'].forEach(k => { if (w.target[k] !== undefined) t[k] = w.target[k]; }); }
+    if (keepFont || prevCode === p.code) { ['font', 'face', 'align', 'tight'].forEach(k => { if (w.target[k] !== undefined) t[k] = w.target[k]; }); }
     else w.fontLabel = '';
+    // the same language clicked again: what a project file set by hand stays (a size, a pinned "unlock")
+    if (prevCode === p.code) HAND_KEYS.forEach(k => { if (w.target[k] !== undefined) t[k] = w.target[k]; });
     if (t.rtl && !t.align) t.align = 'right';
     w.target = t;
     if (!tryIn.dataset.touched) tryIn.value = p.sample || '';
@@ -1267,7 +1295,8 @@ async function openSetup({mode, prev}) {
 
   const paintChosen = () => {
     const [, words] = kindWords(w.lang);
-    chosen.replaceChildren(...[h('span', {class: 'big', text: langFull(w.lang)}), h('span', {class: 'dim', text: ' · ' + words + (w.target.rtl ? ' · right to left' : '')}),
+    chosen.replaceChildren(...[h('span', {class: 'big', text: langFull(w.lang)}), h('span', {class: 'dim', text: ' · ' + words + (w.target.rtl ? ' · right to left' : '') +
+        (w.target.kind !== 'builtin' && tightOf(w.target, w.lang) ? ' · joining letters touch' : '')}),
       w.lang.notes ? h('div', {class: 'lnote', text: w.lang.notes}) : null].filter(Boolean));
   };
   // the font for letters the game lacks: ranked by how many of the language's letters they draw
@@ -1301,13 +1330,20 @@ async function openSetup({mode, prev}) {
       ? h('div', {class: 'lmsg', text: 'Nothing to choose: the letters the game font lacks are added from ' + (w.lang.font_auto || 'the kit\'s font') +
           ' when you build. Pick a font below only if you want another look.'}) : null;
     if (!w.target.font && !autoNote && fonts.length && fonts[0].covers >= 1) { choose(fonts[0]); return; }
-    const rows = fonts.slice(0, 6).map(f => {
+    // the kit's own font heads the list of a language it serves, so another font can be un-chosen again
+    const kitRow = w.lang.ready === 'auto'
+      ? h('button', {class: 'frow' + (!w.target.font ? ' on' : ''),
+          onclick: () => { delete w.target.font; delete w.target.face; w.fontLabel = ''; paintChosen(); paintFont(); queueTry(); }},
+          h('span', {class: 'fl', text: w.lang.font_auto || 'the kit\'s font'}),
+          h('span', {class: 'fc ok', text: 'the same on every computer'})) : null;
+    const shown = fonts.slice(0, kitRow ? 5 : 6);      // (the list keeps its height)
+    const rows = shown.map(f => {
       const on = w.target.font === f.path && (w.target.face || 0) === (f.face || 0);
       return h('button', {class: 'frow' + (on ? ' on' : ''), onclick: () => choose(f)},
         h('span', {class: 'fl', text: f.label}),
         h('span', {class: 'fc' + (f.covers >= 1 ? ' ok' : ''), text: f.covers >= 1 ? 'has every letter' : Math.round(f.covers * 100) + '% · lacks ' + f.missing.slice(0, 12)}));
     });
-    const cur = w.target.font && !fonts.slice(0, 6).some(f => f.path === w.target.font)
+    const cur = w.target.font && !shown.some(f => f.path === w.target.font)
       ? h('div', {class: 'frow on'}, h('span', {class: 'fl', text: w.fontLabel || basename(w.target.font)}), h('span', {class: 'fc', text: 'your file'})) : null;
     const browse = h('button', {class: 'ghost sm', text: 'Use a font file…', onclick: () => openPicker({mode: 'file', title: 'A font file (.ttf, .otf, .ttc)',
       startPath: w.target.font ? dirname(w.target.font) : '/Library/Fonts',
@@ -1316,21 +1352,36 @@ async function openSetup({mode, prev}) {
               choose({path: fi.path, face: 0, label: f.label}); }
         catch (e) { toast(e.message, true); }
       }})});
-    fontSec.replaceChildren(head, why, ...(autoNote ? [autoNote] : []), ...(rows.length ? rows : [h('div', {class: 'lmsg e', text: 'No installed font has these letters. Install a Noto font for this script (fonts.google.com/noto), or use a font file.'})]),
+    fontSec.replaceChildren(head, why, ...(autoNote ? [autoNote] : []), ...(kitRow ? [kitRow] : []), ...(rows.length || kitRow ? rows : [h('div', {class: 'lmsg e', text: 'No installed font has these letters. Install a Noto font for this script (fonts.google.com/noto), or use a font file.'})]),
       cur || h('span'), h('div', {class: 'lrowf'}, browse,
+        h('label', {class: 'chk advonly', title: 'Where the font joins two letters (Arabic, N\'Ko, the Devanagari headline), their ink runs to the cell edge on that side; other sides keep the game\'s 1 px gap. On by default for joining scripts. Off: the font\'s own spacing. Seen joined in PCSX2 for Arabic and N\'Ko.'},
+          h('input', {type: 'checkbox', checked: tightOf(w.target, w.lang) ? true : null,
+          onchange: (e) => { if (e.target.checked === tightDefault(w.target, w.lang)) delete w.target.tight; else w.target.tight = e.target.checked;
+                             paintChosen(); queueTry(); }}), ' letters touch (joining scripts)'),
         w.target.rtl ? h('label', {class: 'chk advonly'}, h('input', {type: 'checkbox', checked: w.target.align === 'right' ? true : null,
           onchange: (e) => { w.target.align = e.target.checked ? 'right' : undefined; }}), ' right-align dialogue') : null));
   };
   // try it: drawn with the game's font (and the chosen font for new letters)
-  const queueTry = () => { clearTimeout(pvT); pvT = setTimeout(runTry, 350); };
+  // the box is black: until the first image comes back it says what it waits for
+  // ... and while a new picture is drawn, the old one (another language, another font) is dimmed
+  const tryWait = () => {
+    if (!tryIn.value.trim()) return;
+    const waitText = 'drawing in the game font… (the first picture of a new set of letters takes a few seconds, about ten on the Japan discs)';
+    if (!tryOut.querySelector('img')) { tryOut.replaceChildren(h('span', {class: 'dim', text: waitText})); return; }
+    tryOut.classList.add('stale');
+    if (!tryOut.querySelector('.trywait')) tryOut.appendChild(h('span', {class: 'dim trywait', text: waitText}));
+  };
+  const queueTry = () => { clearTimeout(pvT); tryWait(); pvT = setTimeout(runTry, 350); };
   const runTry = async () => {
     const gen = ++pvGen;
     const text = tryIn.value;
-    if (!text.trim()) { tryOut.replaceChildren(h('span', {class: 'dim', text: 'Type a sentence above to see it in the game\'s font.'})); return; }
+    if (!text.trim()) { tryOut.classList.remove('stale'); tryOut.replaceChildren(h('span', {class: 'dim', text: 'Type a sentence above to see it in the game\'s font.'})); return; }
+    tryWait();
     let r;
     try { r = await api('/tx/target-preview', {iso: S.iso, target: w.target, text, face: 'font1'}); }
-    catch (e) { if (gen === pvGen) tryOut.replaceChildren(h('div', {class: 'lmsg e', text: e.message})); return; }
+    catch (e) { if (gen === pvGen) { tryOut.classList.remove('stale'); tryOut.replaceChildren(h('div', {class: 'lmsg e', text: e.message})); } return; }
     if (gen !== pvGen) return;
+    tryOut.classList.remove('stale');
     const kids = [];
     if (r.error) kids.push(h('div', {class: 'lmsg' + (r.need_font ? '' : ' e'), text: r.error}));
     (r.pngs || []).forEach(u => kids.push(h('img', {src: u, alt: text})));
@@ -1380,6 +1431,7 @@ async function openSetup({mode, prev}) {
           h('p', {class: 'dim', text: 'Drawn with the game\'s own font, as it will look after Build.'})),
         srcSec))],
     buttons: [{text: mode === 'new' ? 'Next: create the project ›' : 'Apply', run: async (setMsg) => {
+      if (mode !== 'new' && refuseReadOnly()) { setMsg('This project is read-only on these discs: its language setup is not changed', true); return false; }
       if (needsFont(w.target) && !w.target.font && !w.noFontNeeded && !autoFont(w.lang)) { setMsg('Choose a font for the new letters first', true); return false; }
       // One project = one language. Once lines are translated the language is
       // locked: another language is another project (New). Advanced can still
@@ -1492,28 +1544,54 @@ async function loadCatalog() {
   const iso = $('iso').value.trim();
   if (!iso && !TX_FAKE) { toast('Choose the retail ISO first', true); return; }
   const gen = ++catGen;
-  $('tree').replaceChildren(treeHead(), h('div', {class: 'tree-empty', text: 'Reading every text family from the disc… (the first time takes a while; it is cached afterwards)'}));
+  // measured 2026-11-28 (M-series Mac, SSD): 33 s for the USA pair, 38 s for the Japan pair; 1 to 8 s from the cache
+  const waitMsg = 'Reading every line of text from the discs… The first time takes about half a minute (the Japan discs a little longer). After that they open in a few seconds.';
+  const waitEl = h('div', {class: 'tree-empty', text: waitMsg});
+  $('tree').replaceChildren(treeHead(), waitEl);
   $('list').replaceChildren(h('div', {class: 'empty', text: 'Loading the disc…'}));
   $('step1-s').textContent = 'reading ' + basename(iso) + '…';
   const t0 = performance.now();
+  const tick = setInterval(() => {
+    if (gen !== catGen || !waitEl.isConnected) { clearInterval(tick); return; }
+    const sec = Math.round((performance.now() - t0) / 1000);
+    if (sec >= 3) waitEl.textContent = waitMsg + ' (' + sec + ' s so far)';
+  }, 1000);
   let cat;
   try { cat = await getJson('/tx/catalog?part=main&iso=' + encodeURIComponent(iso)); }
   catch (e) {
+    clearInterval(tick);
     if (gen !== catGen) return;
     S.iso = ''; S.rows = []; S.byId = new Map(); S.rid = ''; S.display = '';
+    S.cur = null; renderEditor();      // the line that was open belongs to the discs that are gone: not left editable
     $('tree').replaceChildren(treeHead(), h('div', {class: 'tree-empty', text: 'Could not read the catalog: ' + e.message}));
     $('list').replaceChildren(h('div', {class: 'list-empty'}, h('div', {class: 'guide-card'},
       h('span', {class: 'k', text: 'Step 1'}), h('span', {class: 'big', text: 'That file could not be read as a Xenosaga Episode III disc.'}),
       h('p', {text: e.message}),
       h('div', {class: 'btns'}, h('button', {text: 'Choose another disc…', onclick: pickIso})))));
     updateSteps();
+    $('step1-s').textContent = 'could not read ' + basename(iso);     // (not "reading …" for ever)
     return;
   }
+  clearInterval(tick);
   if (gen !== catGen) return;
+  // edits still unsaved belong to the discs open until now: saved before the set changes
+  if (S.proj && S.dirty) {
+    const saved = await flushSave();
+    if (gen !== catGen) return;
+    if (!saved) {     // on another disc the project would be read-only with these edits unsaved: stay
+      $('iso').value = S.iso; updateOutDefault(); renderTree(); refreshView(true); updateSteps();
+      toast('Your edits to ' + basename(S.projPath) + ' could not be saved, so the discs were not changed. Fix the save (Backups → Save a copy) first.', true);
+      return;
+    }
+  }
   const t1 = performance.now();
   S.iso = iso; store('iso', iso);
   S.rid = cat.retail_id || ''; S.notes = cat.notes || []; S.display = cat.display || ''; S.catRev = cat.rev || '';
   S.ridLone = cat.retail_lone || [];
+  { const sw = switchPending(S.rid);
+    if (sw.aside) setTimeout(() => toast(plural(sw.aside, 'line') + ' typed on ' + discName(sw.from) + ' with no project open ' +
+      (sw.aside === 1 ? 'is' : 'are') + ' kept aside for those discs. Open them again to get ' + (sw.aside === 1 ? 'it' : 'them') + ' back.', true), 0);
+    else if (sw.back) setTimeout(() => toast(plural(sw.back, 'line') + ' typed earlier on these discs with no project open ' + (sw.back === 1 ? 'is' : 'are') + ' back.'), 0); }
   S.cats = cat.cats || []; S.total = cat.total || cat.n;
   // rows (and "All text") follow the sidebar's sections: story first, then menus, items, U.M.N., mini-games
   { const order = []; SECTIONS.forEach(([, cs]) => cs.forEach(([c]) => order.push(c)));
@@ -1521,10 +1599,12 @@ async function loadCatalog() {
     S.catIdx = new Map(S.cats.map((c, i) => [c.cat, rank(c.cat) * 1000 + i])); }
   S.hidden = {loaded: cat.n >= S.total, promise: null};
   S.pvCache = new Map();
+  S.start = cat.start || null;
   indexRows(decodePart(cat));
   indexSpeakers();
+  indexStart();
   const t2 = performance.now();
-  if (S.sel.cat && !S.catIdx.has(S.sel.cat) && !isSpkKey(S.sel.cat)) S.sel = {cat: null, grp: null};
+  if (S.sel.cat && !S.catIdx.has(S.sel.cat) && !isSpkKey(S.sel.cat) && !startSelOk()) S.sel = {cat: null, grp: null};
   if (S.cur && !S.byId.has(S.cur)) S.cur = null;
   updateOutDefault();
   recomputeTm(); updateBanner(); renderTree(); refreshView(true); renderEditor(); updateSteps();
@@ -1536,9 +1616,10 @@ async function loadCatalog() {
   refreshLangForDisc(gen).catch(() => {});
   if (S.proj) runAllChecks();
   if (srcIsJa()) loadSource();
+  if (projMismatch()) setTimeout(offerDiscMismatch, 0);
 }
 function projectNeedsHidden() {
-  if (!S.proj || !S.hidden || S.hidden.loaded) return false;
+  if (!S.proj || !S.hidden || S.hidden.loaded || projMismatch()) return false;   // (another set's ids are not here at all)
   for (const id in S.proj.translations) if (!S.byId.has(id)) return true;
   return false;
 }
@@ -1560,6 +1641,7 @@ function loadHidden() {
     const t1 = performance.now();
     indexRows(S.rows.concat(decodePart(p)));
     indexSpeakers();
+    indexStart();
     S.hidden.loaded = true;
     recomputeTm(); renderTree(); refreshView(false); updateBuildSummary(); updateSteps();
     perf('catalog hidden: ' + fmtN(p.n) + ' rows; fetch+parse ' + (t1 - t0).toFixed(0) + ' ms, merge+render ' +
@@ -1587,9 +1669,9 @@ function updateBanner() {
         if (!S.proj) return;
         S.proj.retail_id = S.rid; markDirty(); updateBanner(); toast('The project is now for both discs of this set');
       }});
-    } else {
-      msgs.push('This project was made for a different disc set (retail id ' + S.proj.retail_id.slice(0, 10) +
-                '…, these discs are ' + S.rid.slice(0, 10) + '…). Pick the untouched retail discs it was started from, or the build will refuse it.');
+    } else if (projMismatch()) {
+      msgs.push('Read-only: this project is for ' + discName(S.proj.retail_id) + ' and the discs open are ' + discName(S.rid) +
+                '. A project belongs to one disc set: open or make a project for these discs (step 2), or choose the discs it was made for (step 1).');
     }
   }
   if (S.jaMsg) msgs.push(S.jaMsg);
@@ -1634,6 +1716,14 @@ function updateSteps() {
   bb.title = building ? 'a build is running' :
     !haveDisc ? 'Step 1 first: choose the disc' : !haveProj ? 'Step 2 first: press New (Language setup, then the project) or Open…' :
     'write patched copies of the discs with your translations';
+  // Check project: dimmed like Build until there are discs and a project (its own run sets "Checking…")
+  const bc = $('btn-check');
+  if (!bc.dataset.title) bc.dataset.title = bc.title;
+  if (bc.textContent !== 'Checking…') {
+    bc.disabled = !haveDisc || !haveProj;
+    bc.title = !haveDisc ? 'Step 1 first: choose the disc' :
+      !haveProj ? 'Step 2 first: press New (Language setup, then the project) or Open…' : bc.dataset.title;
+  }
 }
 
 // ------------------------------------------------------------------ translations
@@ -1668,6 +1758,8 @@ function propagateTm(id) {
   if (!S.tm) return [];
   const r = S.byId.get(id), t = trOf(id);
   if (!r || !t) return [];
+  // a choice row needs one line per option: never copy a text with another count
+  if (tmChoiceMismatch(r, t.text)) return [];
   const changed = [];
   for (const o of S.srcIds.get(r.src) || []) {
     if (o === id) continue;
@@ -1722,7 +1814,7 @@ function catName(c) { return (S.treeView === 'file' || !c) ? c : (CAT_NAME.get(c
 const SPK_KEY = '\u0002spk\u0000';
 function isSpkKey(k) { return !!k && k.startsWith(SPK_KEY); }
 function spkOf(k) { return k.slice(SPK_KEY.length); }
-function nodeLabel(cat) { return isSpkKey(cat) ? spkOf(cat) : catName(cat); }
+function nodeLabel(cat) { return cat === START_KEY ? 'Start of the game' : isSpkKey(cat) ? spkOf(cat) : catName(cat); }
 function treeHead() {
   const v = (id, label, tip) => h('button', {class: S.treeView === id ? 'on' : '', text: label, title: tip,
     onclick: () => setTreeView(id)});
@@ -1736,7 +1828,7 @@ function treeHead() {
 function setTreeView(v) {
   if (S.treeView === v) return;
   S.treeView = v; store('treeView', v);
-  if (isSpkKey(S.sel.cat) !== (v === 'speaker')) S.sel = {cat: null, grp: null};
+  if (isSpkKey(S.sel.cat) !== (v === 'speaker') || (S.sel.cat === START_KEY && v !== 'type')) S.sel = {cat: null, grp: null};
   renderTree(); refreshView(true);
 }
 // Speakers: the name-box text of each dialogue line. Cutscenes often pass the
@@ -1777,6 +1869,77 @@ function indexSpeakers() {
   }
   S.spk.sort((a, b) => (a.none - b.none) || (b.n - a.n) || a.name.localeCompare(b.name));
 }
+// Start of the game (txscreens.py): the first screens a new game shows, in
+// play order, each with the rows on it (ids: seen there in the game; more: its
+// other outcomes). A row can be on several screens (Yes / No, OK). The words
+// that are pictures on those screens are in S.start.pictures.
+const START_KEY = '\u0002start';
+function indexStart() {
+  S.startList = []; S.screenOf = new Map();
+  if (!S.start) return;
+  const seen = new Set();
+  for (const sc of S.start.screens || []) {
+    const list = [];
+    for (const id of (sc.ids || []).concat(sc.more || [])) {
+      const r = S.byId.get(id); if (!r) continue;
+      list.push(r);
+      if (!S.screenOf.has(id)) S.screenOf.set(id, []);
+      S.screenOf.get(id).push(sc.name);
+      if (!seen.has(id)) { seen.add(id); S.startList.push(r); }
+    }
+    S.nodeRows.set(START_KEY + '\u0000' + sc.name, list);
+  }
+  S.nodeRows.set(START_KEY, S.startList);
+}
+function startPictures(screen) { return ((S.start && S.start.pictures) || []).filter(p => !screen || p.screen === screen); }
+// the selection is a start node this catalog still has (another disc set may lack a screen)
+function startSelOk() {
+  return S.sel.cat === START_KEY && (S.nodeRows.get(S.sel.grp ? START_KEY + '\u0000' + S.sel.grp : START_KEY) || []).length > 0;
+}
+function renderStartNodes(nodes, node) {
+  const screens = (S.start && S.start.screens) || [];
+  const isSel = S.sel.cat === START_KEY;
+  // (nodeShown: Simple leaves the group out when nothing in it can be translated, as for any node)
+  if (!screens.length || !(isSel || nodeShown(S.startList || []))) return;
+  nodes.push(h('div', {class: 'tsec', text: 'Start of the game'}));
+  const open = !S.startClosed;
+  const el = node('cat' + (open ? ' open' : ''), 'First screens, in play order', S.startList,
+    (e) => { if (e.target.classList.contains('chev') || (isSel && !S.sel.grp)) { S.startClosed = !S.startClosed; renderTree(); }
+             else { S.startClosed = false; selectNode(START_KEY, null); } },
+    isSel && !S.sel.grp, '▶');
+  el.querySelector('.lbl').appendChild(h('span', {class: 'sm2', text: 'title, Episode II check, Settings, opening, Load'}));
+  nodes.push(el);
+  if (!open) return;
+  for (const sc of screens) {
+    const gl = S.nodeRows.get(START_KEY + '\u0000' + sc.name) || [];
+    const selHere = isSel && S.sel.grp === sc.name;
+    if (!gl.length) {
+      // a screen with no text row: its words are pictures (the title screen)
+      if (startPictures(sc.name).length) nodes.push(h('div', {class: 'tn grp scr zero', onclick: () => showPictures(),
+        title: sc.name + ' — ' + sc.how}, h('span', {class: 'chev'}),
+        h('span', {class: 'lbl'}, sc.name, h('span', {class: 'hint', text: 'pictures only'})), h('span')));
+      continue;
+    }
+    if (!selHere && !nodeShown(gl)) continue;
+    const n = node('grp scr', sc.name, gl, () => selectNode(START_KEY, sc.name), selHere);
+    n.title = sc.name + ' — ' + sc.how;
+    nodes.push(n);
+  }
+  if (startPictures().length) nodes.push(h('div', {class: 'tn grp more', title: 'words on these screens that are pictures, not text',
+    onclick: () => showPictures()}, h('span', {class: 'chev'}), h('span', {class: 'lbl', text: 'Not in this editor: pictures…'}), h('span')));
+}
+function showPictures() {
+  const pics = startPictures();
+  const by = new Map();
+  for (const p of pics) { if (!by.has(p.screen)) by.set(p.screen, []); by.get(p.screen).push(p); }
+  const body = [h('p', {text: 'These words on the first screens are drawn into pictures. They are not text, so this editor cannot change them, and a translated build still shows them as they are.'})];
+  for (const [screen, list] of by) {
+    body.push(h('h4', {text: screen}));
+    body.push(h('ul', {}, ...list.map(p => h('li', {}, h('b', {text: p.seen}), h('br'), h('span', {class: 'muted', text: p.file})))));
+  }
+  body.push(h('p', {text: 'The kit can write these pictures out as PNG files and put edited ones back (python3 cli.py image-export, then image-import; see docs/MODDING.md). That was checked on disc copies only: a redrawn picture has not been seen in the game yet.'}));
+  dialog({title: 'Not in this editor', body: [h('div', {class: 'pics'}, ...body)], cancelText: 'Close'});
+}
 let treeT = null;
 function renderTreeSoon() { clearTimeout(treeT); treeT = setTimeout(() => { renderTree(); updateSteps(); }, 250); }
 function renderTree() {
@@ -1798,6 +1961,7 @@ function renderTree() {
   else {
     const byCat = new Map(S.cats.map(c => [c.cat, c]));
     const catNode = (c) => {
+      if (!nodeShown(S.nodeRows.get(c.cat) || []) && S.sel.cat !== c.cat) return;
       const open = S.open.has(c.cat);
       const sub = S.treeView === 'type' ? CAT_SUB.get(c.cat) : null;
       const el = node('cat' + (open ? ' open' : ''), catName(c.cat), S.nodeRows.get(c.cat) || [],
@@ -1814,8 +1978,8 @@ function renderTree() {
       let shown = 0, more = 0;
       for (const g of c.groups) {
         const list = S.nodeRows.get(c.cat + '\u0000' + g.grp) || [];
-        if (!list.length || (!S.showHidden && list.every(r => r.hide))) continue;
         const isSel = S.sel.cat === c.cat && S.sel.grp === g.grp;
+        if (!isSel && !nodeShown(list)) continue;
         if (shown >= lim && !isSel) { more++; continue; }
         shown++;
         nodes.push(node('grp', g.grp, list, () => selectNode(c.cat, g.grp), isSel, null, groupHint(list)));
@@ -1826,14 +1990,16 @@ function renderTree() {
     };
     if (S.treeView === 'file') S.cats.forEach(catNode);
     else {
+      renderStartNodes(nodes, node);
       const placed = new Set();
       for (const [title, cs] of SECTIONS) {
-        const here = cs.map(x => byCat.get(x[0])).filter(Boolean);
+        const shown = (c) => S.sel.cat === c.cat || nodeShown(S.nodeRows.get(c.cat) || []);
+        const here = cs.map(x => byCat.get(x[0])).filter(Boolean).filter(shown);
         if (!here.length) continue;
         nodes.push(h('div', {class: 'tsec', text: title}));
         here.forEach(c => { placed.add(c.cat); catNode(c); });
       }
-      const rest = S.cats.filter(c => !placed.has(c.cat));
+      const rest = S.cats.filter(c => !placed.has(c.cat) && (S.sel.cat === c.cat || nodeShown(S.nodeRows.get(c.cat) || [])));
       if (rest.length) { nodes.push(h('div', {class: 'tsec', text: 'Other'})); rest.forEach(catNode); }
     }
   }
@@ -2082,7 +2248,9 @@ function editorEmpty() {
   } else if (!S.proj) {
     kids.push(h('div', {class: 'guide-card'}, h('span', {class: 'k', text: 'Step 2'}),
       h('span', {class: 'big', text: 'Set up your language, then the project is created.'}),
-      h('p', {text: 'Any language works: on the USA discs Spanish or Italian need nothing more; French (œ), Polish or Vietnamese borrow a few letters from a font; Cherokee, Arabic, Chinese or Hindi get every letter drawn from a font; a language that is not on the list is set up from a sample sentence. You can translate from the English (USA disc) or from the Japanese (the Japan discs).'}),
+      h('p', {text: S.display === 'jp'
+        ? 'Any language works. On the Japan discs Japanese and Russian need nothing more. Languages in Latin letters (French, Spanish, German, Polish…) lack their accented letters in the game font: the editor adds them from its own font when you build, with nothing to choose. Cherokee, Arabic, Chinese or Hindi get every letter drawn from a font you pick (the setup suggests one). A language that is not on the list is set up from a sample sentence. You translate from the Japanese of these discs.'
+        : 'Any language works. On the USA discs Spanish, Italian or Portuguese need nothing more. French (œ), German („), Polish or Vietnamese lack a few letters in the game font: the editor adds them from its own font when you build, with nothing to choose. Cherokee, Arabic, Chinese or Hindi get every letter drawn from a font you pick (the setup suggests one). A language that is not on the list is set up from a sample sentence. You can translate from the English of these discs or, with Advanced on, from the Japanese of the Japan discs.'}),
       h('div', {class: 'btns'},
         h('button', {text: 'Language setup & new project…', onclick: () => openSetup({mode: 'new'})}),
         h('button', {class: 'ghost', text: 'Open a project…', onclick: pickProject}))));
@@ -2103,7 +2271,7 @@ function renderEditor() {
   const t = trOf(r.id);
 
   const chips = h('span', {class: 'chips'});
-  if (r.font !== 'field') chips.appendChild(h('span', {class: 'tag font', text: r.font === 'battle' ? 'battle font' : r.font === 'note' ? 'never drawn' : 'ASCII only'}));
+  if (r.font === 'note') chips.appendChild(h('span', {class: 'tag font', text: 'never drawn'}));
   if (r.dup) chips.appendChild(h('span', {class: 'tag', text: '×' + (r.dup + 1), title: r.dup + ' other line(s) have this exact original text'}));
   if (r.hide) chips.appendChild(h('span', {class: 'tag hide', text: 'hidden', title: 'hidden by default: ' + r.hide}));
   if (r.lock) chips.appendChild(h('span', {class: 'tag lock', text: 'locked'}));
@@ -2115,13 +2283,25 @@ function renderEditor() {
   const lims = [];
   const dlg = r.fam === 'sb' && /^Dialogue/.test(r.cat);
   if (r.lim != null) lims.push('at most ' + fmtN(r.lim) + ' bytes (the game copies a page into a 16 KB work area without checking)');
-  if (r.px) lims.push('width guide ' + r.px + ' px ' + (r.px === 426 ? '(a townsperson\'s balloon: the game does not wrap, and a wider line runs past the 512 px screen)' : '(the game does not wrap: a wider line makes its window wider than the 512 px screen)'));
+  const face = facePx(r);     // a voiced line beside its speaker's portrait
+  if (r.px) lims.push('width guide ' + r.px + ' px ' + (face ? '(beside the speaker\'s portrait: the widest original line this speaker has in the scene; the window itself fits 469 px)' : r.px === 426 ? '(a townsperson\'s balloon: the game does not wrap, and a wider line runs past the 512 px screen)' : '(the game does not wrap: a wider line makes its window wider than the 512 px screen)'));
+  // Simple mode says only what a translator acts on: how wide a line may be drawn. (The byte
+  // limit of a page is far above any real line; Advanced shows it.)
+  const limsPlain = face ? 'Keep each line under ' + r.px + ' px wide (the number under the box counts for you): the speaker\'s portrait covers the end of a wider line. Wrap to fit breaks a long one.'
+    : r.px ? 'Keep each line under ' + r.px + ' px wide (the number under the box counts for you). ' +
+    (r.use === 'choice' ? 'Each line is one option: shorten a long one, do not break it.'
+                        : 'The game does not wrap lines by itself; Wrap to fit breaks a long one.') : '';
   const facts = h('dl', {class: 'facts'},
     h('dt', {text: 'Where'}), h('dd', {text: catName(r.cat) + '  ›  ' + r.grp}),
+    S.screenOf.has(r.id) ? h('dt', {text: 'Screen'}) : null,
+    S.screenOf.has(r.id) ? h('dd', {text: 'Start of the game  ›  ' + S.screenOf.get(r.id).join(', then ')}) : null,
     dlg && spkName(r.ctx) ? h('dt', {text: 'Speaker'}) : null, dlg && spkName(r.ctx) ? h('dd', {class: 'ctx', text: spkName(r.ctx) + (S.adv && spkName(r.ctx) !== r.ctx ? '  (' + r.ctx + ')' : '')}) : null,
     !dlg && r.ctx ? h('dt', {class: 'advonly', text: 'Context'}) : null, !dlg && r.ctx ? h('dd', {class: 'ctx advonly', text: r.ctx}) : null,
     h('dt', {class: 'advonly', text: 'Font'}), h('dd', {class: 'advonly', text: fontLabel(r)}),
-    h('dt', {class: lims.length ? '' : 'advonly', text: 'Limits'}), h('dd', {class: lims.length ? '' : 'advonly', text: lims.length ? lims.join(' · ') : 'none known: no box width or buffer size is traced for this kind of text, so the text can grow; compare it with the original\'s length'}),
+    h('dt', {class: limsPlain ? '' : 'advonly', text: 'Limits'}),
+    h('dd', {class: limsPlain ? '' : 'advonly'},
+      limsPlain ? h('span', {class: 'simponly', text: limsPlain}) : null,
+      h('span', {class: 'advonly', text: lims.length ? lims.join(' · ') : 'none known: no box width or buffer size is traced for this kind of text, so the text can grow; compare it with the original\'s length'})),
     r.hide && r.hide !== r.lock ? h('dt', {text: 'Hidden'}) : null, r.hide && r.hide !== r.lock ? h('dd', {text: r.hide}) : null,
     h('dt', {class: 'advonly', text: 'Id'}), h('dd', {class: 'advonly'}, h('span', {class: 'idv', text: r.id, title: 'click to copy the id',
       onclick: async () => { if (await copyText(r.id)) toast('Copied ' + r.id); }})));
@@ -2134,6 +2314,8 @@ function renderEditor() {
   const shown = jtext || r.src;
   const ot = h('div', {class: 'origtext clip' + (jtext ? ' ja' : ''), lang: jtext ? 'ja' : 'en'}, renderSrc(shown));
   const more = h('div', {class: 'origmore', hidden: true});
+  const ref = jtext ? h('div', {class: 'origtext', lang: 'en'}, renderSrc(r.src)) : null;
+  const canPick = !r.lock && !projMismatch() && hasTokens(r.src);
   const label = jtext ? 'Original · Japanese (Japan discs)' : 'Original · ' + (ja || S.display === 'jp' ? 'Japanese' : 'English');
   const orig = h('section', {class: 'card'},
     h('div', {class: 'chead'}, h('h3', {text: label}), chips, h('span', {class: 'grow'}),
@@ -2141,11 +2323,30 @@ function renderEditor() {
         onclick: async () => { if (await copyText(shown)) toast('Original copied'); }})),
     ot, more,
     S.ja && !jtext && !ja ? h('div', {class: 'noja', text: 'no Japanese paired with this line: the English is shown'}) : null,
-    jtext ? h('div', {class: 'refcard'}, h('div', {class: 'rl', text: 'English (USA) · reference'}),
-      h('div', {class: 'origtext', lang: 'en'}, renderSrc(r.src))) : null,
+    jtext ? h('div', {class: 'refcard'}, h('div', {class: 'rl', text: 'English (USA) · reference'}), ref) : null,
     hasTokens(r.src) ? h('div', {class: 'toknote', text: 'The coloured chips are game codes (colours, pauses, names, numbers): keep each one in your translation' +
-      (jtext ? ', as the English (USA) line has them.' : '.')}) : null,
+      (jtext ? ', as the English (USA) line has them.' : '.') +
+      (canPick ? ' Click a chip' + (jtext ? ' of the English line' : '') + ' to put it into your translation at the cursor.' : '')}) : null,
     facts);
+  // a click on a code chip types that code into the translation box at the cursor
+  // (codes such as ⟦0C⟧ cannot be typed on a keyboard). The chips of the row's own
+  // text: with a Japanese source that is the English (USA) line, which the checks compare
+  if (canPick) {
+    const pickEl = ref || ot;
+    pickEl.classList.add('pick');
+    pickEl.querySelectorAll('.tok').forEach(x => { x.title = 'click to put this code into your translation at the cursor'; });
+    pickEl.addEventListener('click', (e) => {
+      const tk = e.target.closest ? e.target.closest('.tok') : null;
+      const ta = E.ta;
+      if (!tk || !ta || ta.readOnly || S.cur !== r.id) return;
+      ta.focus();
+      // insertText keeps the box's own undo; setRangeText is the fallback
+      if (!(document.execCommand && document.execCommand('insertText', false, tk.textContent))) {
+        ta.setRangeText(tk.textContent, ta.selectionStart, ta.selectionEnd, 'end');
+        onEdit(r, ta);
+      }
+    });
+  }
 
   const kids = [orig];
   requestAnimationFrame(() => clipOriginal(ot, more));
@@ -2160,7 +2361,9 @@ function renderEditor() {
   }
 
   const ta = h('textarea', {id: 'ta', class: 'tl' + (t && t.state === 'draft' ? ' draft' : ''), spellcheck: 'true',
-    lang: bcp47() || null, dir: isRtl() ? 'rtl' : 'auto', placeholder: 'Type the ' + langLabel() + ' translation here…'});
+    lang: bcp47() || null, dir: isRtl() ? 'rtl' : 'auto',
+    placeholder: !S.proj ? 'Type the translation here…' : 'Type the ' + langLabel() + ' translation here…',
+    readonly: projMismatch() ? true : null});
   ta.value = t ? t.text : (S.pending && S.pending[r.id]) || '';
   ta.addEventListener('input', () => onEdit(r, ta));
   ta.addEventListener('change', () => onCommit(r));
@@ -2170,13 +2373,16 @@ function renderEditor() {
   paintTags(r);
   E.st = h('div', {class: 'st'});
   const sec = h('section', {class: 'tlsec'},
-    h('label', {class: 'talabel', for: 'ta'}, 'Translation — ', h('span', {class: 'ln', text: langLabel()}), E.tags),
+    h('label', {class: 'talabel', for: 'ta'}, 'Translation — ', h('span', {class: 'ln', text: S.proj ? langLabel() : 'no project yet'}), E.tags),
     !S.proj ? h('div', {class: 'noproj'}, 'No project yet: what you type is kept and goes into the project when you create one.',
+      h('button', {class: 'sm', text: 'New project…', onclick: () => openSetup({mode: 'new'})}),
+      h('button', {class: 'sm ghost', text: 'Open…', onclick: pickProject})) : null,
+    projMismatch() ? h('div', {class: 'noproj'}, 'Read-only: ' + basename(S.projPath) + ' is for ' + discName(S.proj.retail_id) + ', not for ' + discName(S.rid) + '.',
       h('button', {class: 'sm', text: 'New project…', onclick: () => openSetup({mode: 'new'})}),
       h('button', {class: 'sm ghost', text: 'Open…', onclick: pickProject})) : null,
     ta, E.st,
     h('div', {class: 'edbar'}, navButtons(r), h('span', {class: 'grow'}),
-      h('button', {class: 'ghost sm', text: S.ja ? 'Use English' : 'Use original', title: 'start from the English text (keeps every code)', onclick: () => {
+      h('button', {class: 'ghost sm', text: S.ja ? 'Use English' : 'Use original', title: S.ja ? 'start from the English text (keeps every code)' : 'start from the original text (keeps every code)', onclick: () => {
         ta.value = r.src; onEdit(r, ta); onCommit(r); ta.focus(); }}),
       h('button', {class: 'ghost sm', text: 'Clear', title: 'remove this translation', onclick: () => {
         ta.value = ''; onEdit(r, ta); ta.focus(); }})),
@@ -2234,6 +2440,7 @@ function paintTags(r) {
 function copiesTxt(n) { return fmtN(n) + ' other cop' + (n === 1 ? 'y' : 'ies'); }
 function acceptDraft(r) {
   const t = trOf(r.id); if (!t || t.state !== 'draft') return;
+  if (refuseReadOnly()) return;
   setTr(r.id, t.text, 'done');
   markDirty(); repaintRow(r.id); paintTm(r); renderTreeSoon(); updateBuildSummary();
   toast('Draft accepted');
@@ -2256,8 +2463,10 @@ function paintTm(r) {
   const english = S.display === 'jp' ? 'text' : JA_RE.test(r.src) ? 'text' : 'English';
   if (!S.tm) parts.push(h('span', {class: 'off', text: 'Same ' + english + ' appears ' + plural(sib.length, 'more time') + '; translation memory is off, so each keeps its own text.'}));
   else {
-    const fill = untr + tmOld;
-    if (cur && fill) parts.push(h('span', {text: copiesTxt(fill) + ' of this ' + english +
+    const fill = untr + tmOld, nOpt = r.src.split('\n').length;
+    if (cur && fill && tmChoiceMismatch(r, cur)) parts.push(h('span', {class: 'off', text: 'The ' + copiesTxt(fill) +
+      ' of this ' + english + ' get this translation only when it has one line per option (' + nOpt + '), as the original does. '}));
+    else if (cur && fill) parts.push(h('span', {text: copiesTxt(fill) + ' of this ' + english +
       ' will get this translation (as a draft) when you move on' + (tmOld ? ' (' + tmOld + ' replacing an earlier memory draft)' : '') + '. '}));
     else if (!cur && untr) parts.push(h('span', {text: 'Same ' + english + ' appears ' + plural(sib.length, 'more time') + ': type a translation and the ' + untr + ' untranslated one' + (untr === 1 ? '' : 's') + ' will get it as a draft. '}));
     if (same) parts.push(h('span', {text: copiesTxt(same) + ' already use' + (same === 1 ? 's' : '') + ' this translation. '}));
@@ -2282,7 +2491,7 @@ function paintStatus(st, r) {
   if (!t) {
     const typed = !S.proj && S.pending && S.pending[r.id];
     st.appendChild(h('span', {class: 'dim', text: typed ? 'typed, not saved yet (no project): the checker starts once a project is open' : (S.proj ? 'Not translated yet. The checker runs as you type.' : 'Not translated yet. The checker runs as you type once a project is open (step 2).')}));
-    if (r.lim != null) st.appendChild(h('span', {class: 'num', text: 'limit ' + r.lim + ' B'}));
+    if (r.lim != null) st.appendChild(h('span', {class: 'num' + (r.lim >= 4096 ? ' advonly' : ''), text: 'limit ' + r.lim + ' B'}));
     if (r.px) st.appendChild(h('span', {class: 'num', text: 'guide ' + r.px + ' px'}));
     return;
   }
@@ -2292,12 +2501,20 @@ function paintStatus(st, r) {
   st.appendChild(h('span', {class: 'badge ' + kind, text: kind === 'err' ? 'error' : kind === 'warn' ? 'warning' : 'ok'}));
   if (c.nbytes != null) {
     const over = r.lim != null && c.nbytes > r.lim, near = r.lim != null && c.nbytes > r.lim * 0.9;
-    st.appendChild(h('span', {class: 'num' + (over ? ' over' : near ? ' near' : ''),
+    // far below a large limit (a 16,000-byte dialogue page) the limit is noise in Simple mode
+    const farBelow = r.lim != null && r.lim >= 4096 && c.nbytes <= r.lim * 0.5;
+    st.appendChild(h('span', {class: 'num' + (over ? ' over' : near ? ' near' : '') + (farBelow ? ' advonly' : ''),
       text: c.nbytes + (r.lim != null ? ' / ' + r.lim : '') + ' bytes'}));
   }
   if (c.px != null) {
     const over = r.px && c.px > r.px;
-    st.appendChild(h('span', {class: 'num' + (over ? ' over' : ''), text: c.px + (r.px ? ' / ' + r.px : '') + ' px wide'}));
+    // an estimate (new letters counted as an "m") is orange at most: the preview shows the real width
+    const soft = over && c.px_estimate;
+    st.appendChild(h('span', {class: 'num' + (soft ? ' near' : over ? ' over' : ''),
+      text: (c.px_estimate ? 'about ' : '') + c.px + (r.px ? ' / ' + r.px : '') + ' px wide' + (c.px_estimate ? ' (estimate)' : ''),
+      title: c.px_estimate ? 'New letters are counted about as wide as an "m". The real width is known only after the build.' : null}));
+    if (soft && !c.warnings.length && !c.errors.length)
+      st.appendChild(h('span', {class: 'dim', text: 'an estimate: the game-font preview below shows the real width'}));
   }
   if (c.len_pct != null && c.len_pct !== 100) {
     st.appendChild(h('span', {class: 'num' + (c.len_pct > 150 ? ' near' : ''), text: c.len_pct + '% of the original\'s length',
@@ -2307,7 +2524,9 @@ function paintStatus(st, r) {
     st.appendChild(h('button', {class: 'sm', text: 'Wrap to fit', title: 'Break the lines that are wider than the box at a space (Undo: Ctrl/Cmd+Z in the box)',
       onclick: () => wrapToFit(r)}));
   }
-  const msgs = c.errors.map(m => h('li', {class: 'e', text: m})).concat(c.warnings.map(m => h('li', {class: 'w', text: m})));
+  const msgs = c.errors.map(m => h('li', {class: 'e', text: m})).concat(c.warnings.map(m => h('li', {class: 'w', text: m})))
+    // (the byte estimate matters only near a byte limit: with a 16,000-byte page it is Advanced detail)
+    .concat((c.notes || []).map(m => h('li', {class: 'n' + (NEWLETTER_RE.test(m) && r.lim >= 4096 ? ' advonly' : ''), text: m})));
   if (msgs.length) st.appendChild(h('ul', {class: 'msgs', style: 'flex-basis:100%'}, msgs));
 }
 function id_isCur(id) { return id === S.cur && !!E.ta; }
@@ -2343,9 +2562,12 @@ function repaintRow(id) {
 // ------------------------------------------------------------------ editing
 function onEdit(r, ta) {
   autoGrow(ta);
+  if (S.proj && refuseReadOnly()) {
+    const t = trOf(r.id); ta.value = t ? t.text : ''; autoGrow(ta); return;
+  }
   if (!S.proj) {
     // keep what was typed; it goes into the project once one is created or opened
-    S.pending = S.pending || {};
+    if (!S.pending) { S.pending = {}; S.pendingRid = S.rid; }
     S.pending[r.id] = ta.value;
     ensureProjectFirst();
     repaintListRow(r.id); paintStatus(E.st, r); paintTm(r); schedulePreview();
@@ -2358,11 +2580,11 @@ function onEdit(r, ta) {
   markDirty(); renderTreeSoon(); repaintListRow(r.id); schedulePreview();
 }
 function onCommit(r) {
-  if (!r || !S.proj) return;
+  if (!r || !S.proj || projMismatch()) return;
   const changed = propagateTm(r.id);
   if (changed.length) {
     changed.forEach(repaintRow); queueCheck(changed); markDirty(); renderTreeSoon();
-    toast('Translation memory filled ' + changed.length + ' identical line' + (changed.length > 1 ? 's' : ''));
+    toast('Translation memory filled ' + plural(changed.length, 'identical line'));
   }
 }
 // A line whose original has no line break: Enter confirms and moves on
@@ -2383,6 +2605,67 @@ function onTaKey(e, r) {
   }
 }
 
+// ------------------------------------------------------------------ page rules
+// ---- page rules (txeditor_page.selftest runs this block in node)
+const NEWLETTER_RE = /new letter\(s\): the byte count is an estimate/;
+// A check result as the page shows it: the new-letter byte estimate is a note,
+// not a warning (every line of a new script has it)
+function pageCheck(r, c) {
+  if (!c) return c;
+  const o = Object.assign({}, c, {errors: (c.errors || []).slice(), warnings: [], notes: (c.notes || []).slice()});
+  for (const w of c.warnings || []) (NEWLETTER_RE.test(w) ? o.notes : o.warnings).push(w);
+  return o;
+}
+// A choice row needs one line per option: translation memory does not copy another count
+function tmChoiceMismatch(r, text) { return !!(r && r.use === 'choice' && text && text.split('\n').length !== r.src.split('\n').length); }
+// A voiced scene line whose guide is below the window's 469 px sits beside its
+// speaker's portrait (txfam_core._event_guides; px_kind is not sent to the page)
+function facePx(r) { return !!r && r.use === 'event' && !!r.px && r.px < 469; }
+// A tree node is drawn when it has a line to show; Simple also leaves out one
+// with nothing to translate (all locked or all hidden: "Debug prints 0/0")
+function nodeShown(list) {
+  if (S.adv && S.showHidden) return list.length > 0;
+  return list.some(r => isVisibleRow(r) && (S.adv || !r.lock));
+}
+function hasPending(p) { return !!p && Object.values(p).some(t => t); }
+// Lines typed with no project open belong to the disc set they were typed on
+// (S.pendingRid). Opening another set puts them aside in S.pendingAll; opening
+// that set again brings them back. -> {aside, back, from}
+function switchPending(rid) {
+  S.pendingAll = S.pendingAll || {};
+  const out = {aside: 0, back: 0, from: S.pendingRid || ''};
+  if (S.pendingRid === rid) return out;
+  if (hasPending(S.pending) && S.pendingRid) {
+    S.pendingAll[S.pendingRid] = S.pending;
+    out.aside = Object.values(S.pending).filter(t => t).length;
+  }
+  S.pending = S.pendingAll[rid] || null;
+  delete S.pendingAll[rid];
+  if (hasPending(S.pending)) out.back = Object.values(S.pending).filter(t => t).length;
+  S.pendingRid = rid;
+  return out;
+}
+// The retail ids of the untouched disc sets in words (txserver.RETAIL_SETS), for messages
+const DISC_NAMES = {
+  '048d1bde644abb4b13b446808083f2f66734302e': 'USA Disc 1 + Disc 2',
+  'e22e583c46000ff652c2f3fcb4b3fa615fdfcfb2': 'USA Disc 1 alone',
+  'bfb5226046c295dfecbe9b831194d25b0668715c': 'USA Disc 2 alone',
+  'fa155bdcdf1ab4a2fe7e2e7cda360e5e91ea4818': 'Japan Disc 1 + Disc 2',
+  'e9c8e91e48efc3026d816d5ffddd966f547eb362': 'Japan Disc 1 alone',
+  'cc23b4a484221f9336eb5cd9f80b225e2962ec9a': 'Japan Disc 2 alone',
+  '3b106662e2b225755ee3ef242b89bc79e105e108': 'the May 2006 prototype',
+};
+function discName(rid) { return DISC_NAMES[rid] || ('another disc set (retail id ' + (rid || '?').slice(0, 10) + '…)'); }
+// The open project was made for another disc set than the one open: it is read-only
+// until a matching project is opened (its file never gets lines of these discs). A
+// project made while one disc of THIS set was found alone is not: the same lines, and
+// the banner offers "Use both discs"
+function projMismatch() {
+  return !!(S.proj && S.rid && S.rid !== 'fake' && S.proj.retail_id && S.proj.retail_id !== S.rid &&
+            !(S.ridLone || []).includes(S.proj.retail_id));
+}
+// ---- end page rules
+
 // ------------------------------------------------------------------ checks
 let checkQ = new Set(), checkT = null;
 function queueCheck(ids) { ids.forEach(i => checkQ.add(i)); clearTimeout(checkT); checkT = setTimeout(flushChecks, 350); }
@@ -2397,7 +2680,7 @@ async function flushChecks() {
     for (const [id, c] of Object.entries(res.results || {})) {
       const cur = trOf(id);
       if (!cur || cur.text !== (items.find(it => it.id === id) || {}).text) continue;
-      S.checks.set(id, c); repaintRow(id);
+      S.checks.set(id, pageCheck(S.byId.get(id), c)); repaintRow(id);
     }
   }
   updateBuildSummary();
@@ -2476,7 +2759,7 @@ function drawPreview(pv, r, res, label) {
   });
   pv.replaceChildren(h('div', {class: 'cap'}, h('b', {text: label}),
       h('span', {class: 'advonly', text: ' · ' + (res.font_label ? res.font_label + ' (' + res.face + ')' : res.face)}),
-      (r.px ? ' · dashed line = edge of the screen for this box' : '') +
+      (r.px ? (facePx(r) ? ' · dashed line = where the speaker\'s portrait begins (about)' : ' · dashed line = edge of the screen for this box') : '') +
       (res.warnings && res.warnings.length ? ' · ' + res.warnings.join('; ') : ''), h('span', {class: 'scale'})),
     ...lines, h('div', {class: 'more', hidden: true, text: 'scroll → to see the rest of the line'}));
 }
@@ -2507,6 +2790,7 @@ function setSaved(text, cls) { const s = $('saved'); s.textContent = text; s.cla
 let savePromise = null;
 function markDirty() {
   if (!S.proj) return;
+  if (refuseReadOnly()) return;
   S.dirty = true; S.rev = (S.rev || 0) + 1; setSaved('unsaved', 'dirty');
   clearTimeout(saveT); saveT = setTimeout(saveProject, 1500);
 }
@@ -2530,7 +2814,9 @@ function langTag() {
 }
 function defaultProjPath() {
   const iso = $('iso').value.trim();
-  return iso ? joinp(dirname(iso), stem(iso) + ' (' + langTag() + ').json') : '';
+  // one project covers both discs: its name does not carry "(Disc 1)"
+  const name = stem(iso).replace(/\s*[\[(]\s*dis[ck]\s*[12]\s*[\])]/i, '').trim() || stem(iso);
+  return iso ? joinp(dirname(iso), name + ' (' + langTag() + ').json') : '';
 }
 function ensureProjectFirst() {
   if (S.proj) return;
@@ -2538,12 +2824,43 @@ function ensureProjectFirst() {
   S.askedNew = true;
   toast('No project open yet: press New (step 2) to save your work. What you type is kept and goes into it.', true);
 }
+let roToastAt = 0;
+function refuseReadOnly() {
+  if (!projMismatch()) return false;
+  if (Date.now() - roToastAt > 8000) {
+    roToastAt = Date.now();
+    toast(basename(S.projPath) + ' is for ' + discName(S.proj.retail_id) + ', so it is read-only on ' + discName(S.rid) +
+          '. Open or make a project for these discs (step 2).', true);
+  }
+  return true;
+}
+// after a disc change (or opening a project of another set): offer a matching
+// project, a new one, or reading on without saving
+function offerDiscMismatch() {
+  if (!projMismatch() || !$('dlg').hidden) return;
+  const pd = discName(S.proj.retail_id), od = discName(S.rid);
+  // one build, but not the same discs found (the project is for both discs and one is open, or the other way round)
+  const sameBuild = pd.split(' ')[0] === od.split(' ')[0] && /^(USA|Japan)$/.test(pd.split(' ')[0]);
+  dialog({title: 'This project is for another disc set', small: true,
+    body: [h('p', {text: basename(S.projPath) + ' is a project for ' + pd + '. The discs open now are ' + od + '. ' +
+                          'A project belongs to one disc set, so it is read-only while these discs are open: nothing is saved into it.'}),
+           h('p', {class: 'dim', text: sameBuild
+             ? 'Both are the ' + pd.split(' ')[0] + ' build. To go on with this project, put both disc images in one folder (or in two folders side by side) and choose the disc again (step 1).'
+             : 'To go on with this project, choose the discs it was made for (step 1). To translate the discs open now, open or make a project for them.'})],
+    cancelText: 'Read only',
+    buttons: [
+      {text: 'Open a project…', ghost: true, run: async () => { setTimeout(pickProject, 0); return true; }},
+      {text: 'New project for these discs', run: async () => { setTimeout(() => openSetup({mode: 'new'}), 0); return true; }}]});
+}
 async function saveProject() {
   clearTimeout(saveT);
   if (!S.proj || !S.projPath) return false;
   if (savePromise) {             // one save at a time: the next one starts when this one has answered
     await savePromise.catch(() => {});
     return S.dirty ? saveProject() : true;
+  }
+  if (projMismatch()) {           // a project of another disc set: never written from here (read-only)
+    setSaved('read-only', 'bad'); return false;
   }
   const gen = S.projGen, rev = S.rev || 0, path = S.projPath;
   const snapshot = JSON.parse(JSON.stringify(S.proj));
@@ -2566,12 +2883,15 @@ async function saveProject() {
       S.dirty = true;
       if (e.status === 409 && e.body && e.body.conflict) { S.saveErr = 'conflict'; mergeConflict(e.body); return false; }
       if (e.status === 409 && e.body && e.body.gone) { S.saveErr = 'gone'; setSaved('file gone', 'bad'); offerRecreate(path, gen); return false; }
+      // the server's own refusal of a project made for another disc set (the page's guard above comes first)
+      if (e.status === 409 && e.body && e.body.mismatch) { S.saveErr = 'mismatch'; setSaved('read-only', 'bad'); toast(e.message, true); return false; }
       // a disk or connection fault: try again by itself, less and less often (5 s … 1 min)
       S.saveErr = 'fail'; setSaved('save failed', 'bad');
       if (S.saveErrMsg !== e.message) toast('Save failed: ' + e.message + ' (trying again by itself)', true);
       S.saveErrMsg = e.message;
-      S.saveRetry = Math.min((S.saveRetry || 0) + 1, 4);
-      clearTimeout(saveT); saveT = setTimeout(saveProject, [5000, 10000, 20000, 40000, 60000][S.saveRetry]);
+      const nth = Math.min(S.saveRetry || 0, 4);     // the first retry after 5 s, then 10, 20, 40, 60
+      S.saveRetry = nth + 1;
+      clearTimeout(saveT); saveT = setTimeout(saveProject, [5000, 10000, 20000, 40000, 60000][nth]);
       return false;
     }
   })();
@@ -2583,6 +2903,10 @@ async function saveProject() {
 let recreateOpen = false;
 function offerRecreate(path, gen) {
   if (recreateOpen || gen !== S.projGen) return;
+  if (!$('dlg').hidden) {       // another dialog is open (a pasted TSV, the Language setup): asked when it is closed
+    setTimeout(() => { if (S.saveErr === 'gone') offerRecreate(path, gen); }, 2000);
+    return;
+  }
   recreateOpen = true;
   dialog({title: 'The project file is gone', small: true, onCancel: () => { recreateOpen = false; },
     cancelText: 'Not now',
@@ -2620,7 +2944,7 @@ function mergeConflict(body) {
   recomputeTm(); renderTree(); refreshView(false); runAllChecks(); updateBuildSummary(); updateSteps();
   if (S.cur) repaintRow(S.cur);
   toast(basename(S.projPath) + ' was changed elsewhere (another editor tab?). Merged: its translations are kept, ' +
-        n + ' edit(s) from this tab go on top.', true);
+        plural(n, 'edit') + ' from this tab ' + (n === 1 ? 'goes' : 'go') + ' on top.', true);
   markDirty();
 }
 function adoptProject(path, proj, mtime) {
@@ -2638,16 +2962,45 @@ function adoptProject(path, proj, mtime) {
   // the language (target, font) resolves asynchronously; the checks must run
   // with it, not with the language that was open before
   const langReady = setLangFromProject(proj);
-  // lines typed before any project was open
-  const pending = Object.entries(S.pending || {}).filter(([, t]) => t);
-  S.pending = null;
+  // lines typed before any project was open: they go into it, but a line the
+  // project already translates differently is replaced only when the translator
+  // says so (asked below). A project of another disc set takes none of them:
+  // S.pending holds only the open set's lines (switchPending); the check on
+  // S.pendingRid is a second guard against another set's lines
+  const ro = projMismatch() || !!(S.pendingRid && S.rid && S.pendingRid !== S.rid);
+  const pendAll = ro ? [] : Object.entries(S.pending || {}).filter(([, t]) => t);
+  if (!ro) S.pending = null;
+  const clash = pendAll.filter(([id, t]) => { const o = (S.proj.translations || {})[id]; return o && o.text && o.text !== t; });
+  const pending = pendAll.filter(([id]) => !clash.some(([c]) => c === id));
   pending.forEach(([id, t]) => setTr(id, t, 'done'));
   S.checks = new Map(); recomputeTm(); updateBanner(); updateOutDefault();
   setSaved('saved', 'good'); S.dirty = false;
-  if (pending.length) { markDirty(); toast(pending.length + ' line(s) typed earlier added to ' + basename(path)); }
+  if (pending.length) { markDirty(); toast(plural(pending.length, 'line') + ' typed earlier added to ' + basename(path)); }
   renderTree(); refreshView(false); renderEditor(); updateBuildSummary(); updateSteps();
   langReady.catch(() => {}).then(() => { if (S.proj === proj) { updateOutDefault(); renderEditor(); runAllChecks().then(updateBuildSummary); } });
   if (projectNeedsHidden()) loadHidden();
+  if (clash.length) setTimeout(() => askPendingClash(proj, clash), 0);
+  else if (projMismatch()) setTimeout(offerDiscMismatch, 0);
+}
+// lines typed before the project was opened that it already translates otherwise
+function askPendingClash(proj, clash) {
+  if (S.proj !== proj) return;
+  const ex = clash[0], old = (proj.translations[ex[0]] || {}).text || '';
+  dialog({title: plural(clash.length, 'line') + ' typed earlier already ' + (clash.length === 1 ? 'has' : 'have') + ' a translation', small: true,
+    body: [h('p', {text: 'You typed ' + plural(clash.length, 'line') + ' before a project was open. ' + basename(S.projPath) +
+                          ' already has a different translation for ' + (clash.length === 1 ? 'it' : 'them') + '.'}),
+           h('p', {class: 'dim', text: 'First: ' + ex[0] + ' — the project has “' + old.slice(0, 80) + '”, you typed “' + ex[1].slice(0, 80) + '”.'})],
+    cancelText: 'Keep the project\'s',
+    buttons: [{text: 'Use what I typed', run: async () => {
+      if (S.proj !== proj) return true;
+      clash.forEach(([id, t]) => setTr(id, t, 'done'));
+      const ids = clash.map(([id]) => id);
+      ids.forEach(id => S.checks.delete(id)); queueCheck(ids);
+      markDirty(); recomputeTm(); renderTree(); refreshView(false); updateBuildSummary();
+      if (S.cur) repaintRow(S.cur);
+      toast(plural(clash.length, 'line') + ' typed earlier put into ' + basename(S.projPath));
+      return true;
+    }}]});
 }
 async function openProject(path) {
   path = (path || '').trim();
@@ -2656,7 +3009,7 @@ async function openProject(path) {
   try {
     const j = await getJson('/tx/project?path=' + encodeURIComponent(path));
     adoptProject(j.path, j.project, j.mtime);
-    toast('Opened ' + basename(j.path) + ' (' + fmtN(Object.keys(j.project.translations).length) + ' translations)');
+    toast('Opened ' + basename(j.path) + ' (' + plural(Object.keys(j.project.translations).length, 'translation') + ')');
   } catch (e) { toast(e.message, true); }
 }
 // New: the Language setup first (openSetup mode "new"), then this: where the
@@ -2683,7 +3036,8 @@ function newProjectDialog(prev) {
                       source: srcIsJa() ? {id: 'ja-jp', path: S.source.path} : {id: 'en-usa'}};
         if (!(await flushSave())) { setMsg('The open project could not be saved; it stays open (Backups → Save a copy)', true); return false; }
         const j = await api('/tx/project', {path: p, create: true, project: proj, iso: S.iso});
-        adoptProject(j.path, j.project, j.mtime); toast('Created ' + basename(j.path));
+        const typed = hasPending(S.pending);       // (adoptProject then says how many typed lines went in)
+        adoptProject(j.path, j.project, j.mtime); if (!typed) toast('Created ' + basename(j.path));
         return true;
       } catch (e) { setMsg(e.message, true); return false; }
     }}]});
@@ -2692,6 +3046,8 @@ function newProjectDialog(prev) {
 // ------------------------------------------------------------------ dialogs
 let dlgCancel = null;
 function dialog({title, body, buttons, wide, small, onCancel, cancelText}) {
+  // a dialog replaced by another one counts as cancelled: its own clean-up runs
+  if (!$('dlg').hidden && dlgCancel) { const cb = dlgCancel; dlgCancel = null; try { cb(); } catch (_) {} }
   $('dlg-title').textContent = title;
   $('dlg-win').className = 'modal-window' + (wide ? ' wide' : '') + (small ? ' small' : '');
   $('dlg-body').replaceChildren(...body);
@@ -2729,13 +3085,14 @@ async function copyGroup() {
     // Japanese source: the translator gets the Japanese line where there is one
     const j = await api('/tx/group', {op: 'format', language: langName(), items: rows.map((r, i) => [i + 1, (S.ja && jaOf(r)) || r.src])});
     S.lastCopy = {key: S.sel.cat + '\u0000' + S.sel.grp, ids: rows.map(r => r.id)};
-    if (await copyText(j.text)) toast('Copied ' + rows.length + ' numbered lines from ' + S.sel.grp);
+    if (await copyText(j.text)) toast('Copied ' + plural(rows.length, 'numbered line') + ' from ' + S.sel.grp);
     else toast('The browser refused clipboard access', true);
   } catch (e) { toast(e.message, true); }
 }
 function pasteGroup() {
   if (!S.sel.grp) return;
   if (!S.proj) { ensureProjectFirst(); return; }
+  if (refuseReadOnly()) return;
   const key = S.sel.cat + '\u0000' + S.sel.grp;
   const ids = (S.lastCopy && S.lastCopy.key === key) ? S.lastCopy.ids : groupTargets().map(r => r.id);
   const ta = h('textarea', {placeholder: '[1] première ligne\n[2] deuxième ligne ⏎ suite…'});
@@ -2755,13 +3112,13 @@ function pasteGroup() {
     const extra = Object.keys(parsed).filter(k => +k < 1 || +k > ids.length);
     prev.replaceChildren(grid);
     const notes = (j.notes || []).concat(extra.length ? ['numbers with no row: ' + extra.join(', ')] : []);
-    setMsg(n + ' of ' + ids.length + ' rows get a translation' + (miss ? ', ' + miss + ' missing' : '') +
+    setMsg(n + ' of ' + plural(ids.length, 'row') + (n === 1 ? ' gets' : ' get') + ' a translation' + (miss ? ', ' + miss + ' missing' : '') +
       (notes.length ? ' · ' + notes.join(' · ') : ''), !!(extra.length || (j.notes || []).length));
     return n;
   };
   dialog({title: 'Paste translations into ' + S.sel.grp, wide: true,
-    body: [h('p', {text: 'Paste the numbered lines back exactly as the translator returned them. ' + ids.length +
-      ' rows are expected, numbered as copied. Line breaks are written ⏎. Rows get the text as drafts; nothing is saved until you press Apply.'}),
+    body: [h('p', {text: 'Paste the numbered lines back exactly as the translator returned them. ' + plural(ids.length, 'row') +
+      (ids.length === 1 ? ' is' : ' are') + ' expected, numbered as copied. Line breaks are written ⏎. Rows get the text as drafts; nothing is saved until you press Apply.'}),
       ta, prev],
     buttons: [
       {text: 'Preview', ghost: true, run: async (setMsg) => { try { await doParse(setMsg); } catch (e) { setMsg(e.message, true); } return false; }},
@@ -2776,7 +3133,7 @@ function pasteGroup() {
         S.lastCopy = null;
         queueCheck(touched.concat(more)); markDirty(); renderTree(); refreshView(false); updateSteps();
         if (S.cur) repaintRow(S.cur);
-        toast('Applied ' + touched.length + ' lines' + (more.length ? ' (+' + more.length + ' by translation memory)' : ''));
+        toast('Applied ' + plural(touched.length, 'line') + (more.length ? ' (+' + more.length + ' by translation memory)' : ''));
         return true;
       }}]});
 }
@@ -2784,25 +3141,27 @@ function pasteGroup() {
 // ------------------------------------------------------------------ TSV
 function importTsv() {
   if (!S.proj) { ensureProjectFirst(); return; }
+  if (refuseReadOnly()) return;
   const file = h('input', {type: 'file', accept: '.tsv,.txt,text/tab-separated-values,text/plain'});
-  const ta = h('textarea', {placeholder: 'id<TAB>source<TAB>translation — or choose a file above'});
+  const ta = h('textarea', {placeholder: 'id<TAB>source<TAB>translation<TAB>state — or choose a file above'});
   file.addEventListener('change', () => {
     const f = file.files[0]; if (!f) return;
-    const rd = new FileReader(); rd.onload = () => { ta.value = rd.result; }; rd.readAsText(f, 'utf-8');
+    const rd = new FileReader(); rd.onload = () => { ta.value = rd.result; again(); }; rd.readAsText(f, 'utf-8');
   });
   const probs = h('ul', {class: 'problems'});
   // two steps: Check reads the file and says what it would do (the server only computes,
   // it saves nothing); Import applies exactly that, after a checkpoint when lines are replaced
-  let ready = null;
-  ta.addEventListener('input', () => { ready = null; if (goBtn) goBtn.textContent = 'Check'; });
-  file.addEventListener('change', () => { ready = null; if (goBtn) goBtn.textContent = 'Check'; });
-  let goBtn = null;
+  let ready = null, goBtn = null;
+  const again = () => { ready = null; if (goBtn) goBtn.textContent = 'Check'; };
+  ta.addEventListener('input', again);
+  file.addEventListener('change', again);
   dialog({title: 'Import TSV', wide: true,
-    body: [h('p', {text: 'Three tab-separated columns: id, source, translation (\\n \\t \\\\ escapes). Empty translations are skipped, so importing never clears work. Imported rows become drafts. Check first shows what would change; nothing is changed until Import.'}),
+    body: [h('p', {text: 'Four tab-separated columns: id, source, translation, state (\\n \\t \\\\ escapes). Export TSV writes all four; a file with three works too. Empty translations are skipped, so importing never clears work. A line with the same text as in the project takes its state cell (so drafts can be marked done in the spreadsheet), or keeps its state without one. A line whose text differs becomes a draft. A line new to the project takes its state column (done or draft), or becomes a draft when there is none. Check first shows what would change; nothing is changed until Import.'}),
       file, ta, probs],
     buttons: [{text: 'Check', run: async (setMsg, el) => {
       goBtn = el;
       if (!ta.value.trim()) { setMsg('Nothing to import', true); return false; }
+      if (refuseReadOnly()) { setMsg('This project is read-only on these discs', true); return false; }
       if (ready && (ready.gen !== S.projGen || ready.rev !== (S.rev || 0))) {
         ready = null; setMsg('The project changed since the check (an edit, or a merge from another tab): checking again…');
       }
@@ -2813,28 +3172,36 @@ function importTsv() {
             if (!(await flushSave())) throw new Error('the project could not be saved');
             if (ready.rev !== (S.rev || 0)) { ready = null; el.textContent = 'Check'; setMsg('The project changed while saving (a merge from another tab): press Check again', true); return false; }
             await api('/tx/backups', {path: S.projPath, action: 'checkpoint', label: 'before TSV import', project: S.proj});
+            if (ready.gen !== S.projGen || ready.rev !== (S.rev || 0)) { again(); setMsg('The project changed while the checkpoint was made: press Check again', true); return false; }
           } catch (e) { setMsg('No checkpoint could be made, so nothing was imported: ' + e.message, true); return false; }
         }
         S.proj = j.project; recomputeTm(); markDirty(); renderTree(); refreshView(false); runAllChecks(); updateSteps();
         if (S.cur) repaintRow(S.cur);
-        toast('Imported ' + fmtN(j.applied) + ' rows' + (replaced ? ' (checkpoint "before TSV import" made first)' : ''));
+        toast('Imported ' + plural(j.applied, 'row') + (replaced ? ' (checkpoint "before TSV import" made first)' : ''));
         return true;
       }
       try {
-        const j = await api('/tx/import-tsv', {tsv: ta.value, project: S.proj, iso: S.iso});
+        const gen = S.projGen, rev = S.rev || 0;
+        const sent = ta.value;
+        const j = await api('/tx/import-tsv', {tsv: sent, project: S.proj, iso: S.iso});
+        if (gen !== S.projGen || rev !== (S.rev || 0)) { setMsg('The project changed during the check: press Check again', true); return false; }
+        if (ta.value !== sent) { again(); setMsg('The text changed during the check: press Check again', true); return false; }
         const before = S.proj.translations || {}, after = j.project.translations || {};
-        let added = 0, replaced = 0;
+        let added = 0, replaced = 0, restated = 0;
         for (const [id, t] of Object.entries(after)) {
           const b = before[id];
           if (!b) added++;
           else if (b.text !== t.text) replaced++;
+          else if (b.state !== t.state) restated++;
         }
         probs.replaceChildren(...(j.problems || []).slice(0, 200).map(p => h('li', {text: p})));
-        if (!added && !replaced) { setMsg('Nothing would change' + ((j.problems || []).length ? ': see the notes below' : ''), true); return false; }
-        ready = {j, replaced, gen: S.projGen, rev: S.rev || 0};
-        el.textContent = 'Import ' + fmtN(added + replaced) + ' rows';
+        const notes = (j.problems || []).length;
+        if (!added && !replaced && !restated) { setMsg('Nothing would change' + (notes ? ': see the ' + plural(notes, 'note') + ' below' : ''), true); return false; }
+        ready = {j, replaced, gen, rev};
+        el.textContent = 'Import ' + plural(added + replaced + restated, 'row');
         setMsg(fmtN(added) + ' new · ' + fmtN(replaced) + ' replacing your translation' + (replaced ? ' (a checkpoint is made first)' : '') +
-               ((j.problems || []).length ? ' · ' + j.problems.length + ' skipped or noted below' : '') + '. Press Import to apply.', false);
+               (restated ? ' · ' + fmtN(restated) + ' changing state only' : '') +
+               (notes ? ' · ' + plural(notes, 'line') + ' skipped or noted below' : '') + '. Press Import to apply.', false);
         return false;
       } catch (e) { setMsg(e.message, true); return false; }
     }}]});
@@ -2871,7 +3238,7 @@ $('btn-cache').addEventListener('click', async (e) => {
   const el = $('cache-info');
   if (Date.now() - cacheArm > 6000) { cacheArm = Date.now(); el.textContent = 'click again to delete it (your projects are not in it)'; return; }
   cacheArm = 0;
-  try { const r = await api('/tx/cache/clear', {}); el.textContent = 'cleared: ' + r.removed + ' file(s), ' + mb(r.bytes); toast('Cache cleared (' + mb(r.bytes) + ')' + (r.note ? ': ' + r.note : '')); }
+  try { const r = await api('/tx/cache/clear', {}); el.textContent = 'cleared: ' + plural(r.removed, 'file') + ', ' + mb(r.bytes); toast('Cache cleared (' + mb(r.bytes) + ')' + (r.note ? ': ' + r.note : '')); }
   catch (err) { toast('Could not clear the cache: ' + err.message, true); }
 });
 $('bulkmenu').addEventListener('focusout', (e) => { if (!$('bulkmenu').hidden && e.relatedTarget && !e.relatedTarget.closest('.menu-wrap')) closeBulk(); });
@@ -2936,21 +3303,24 @@ function clearPreflightErrors() {
     const c = S.checks.get(id);
     if (!c) continue;
     const left = (c.errors || []).filter(e => !errs.includes(e));
-    S.checks.set(id, Object.assign({}, c, {errors: left, ok: !left.length}));
+    S.checks.set(id, Object.assign({warnings: []}, c, {errors: left, ok: !left.length}));
   }
   pfAdded = new Map();
 }
-async function checkProject() {
+async function checkProject(forBuild) {
   if (!(await flushSave())) { toast('The project could not be saved; not checked', true); return null; }
-  const gen = S.projGen;
+  const gen = S.projGen, rev = S.rev || 0;
   let pf;
   try { pf = await api('/tx/preflight', {project: S.proj, iso: S.iso}); }
   catch (e) { toast('The whole-project check could not run: ' + e.message, true); return null; }
   if (gen !== S.projGen) return null;
+  // an answer about the text as it was: not shown as the verdict on text edited meanwhile
+  // (Build's own first check goes on: the build reads and checks the saved project itself)
+  if (!forBuild && rev !== (S.rev || 0)) { toast('The project was edited while it was being checked: press Check project again', true); return null; }
   clearPreflightErrors();
   const ids = Object.keys(pf.errors || {});
   for (const id of ids) {
-    const c = Object.assign({}, S.checks.get(id) || {}, {ok: false});
+    const c = Object.assign({errors: [], warnings: []}, S.checks.get(id) || {}, {ok: false});   // (no per-line result yet: the arrays are there)
     const had = new Set(c.errors || []);
     c.errors = Array.from(new Set((c.errors || []).concat(pf.errors[id])));
     S.checks.set(id, c);
@@ -3020,7 +3390,8 @@ async function runBuild(force) {
   const gen = S.projGen;
   if (!(await flushSave())) { setBuilding(false); toast('The project could not be saved, so nothing was built', true); return; }
   if (force !== true) {                 // the whole-project check first: a refusal costs seconds, not a build
-    const pf = await checkProject();
+    let pf = null;
+    try { pf = await checkProject(true); } catch (e) { console.error(e); }    // (whatever happens, Build is enabled again below)
     if (!pf) {                          // it could not run, or another project was opened meanwhile
       setBuilding(false);
       if (gen === S.projGen) toast('Nothing was built: the whole-project check did not finish', true);
@@ -3068,8 +3439,10 @@ const fsModal = $('fs-modal'), fsTitle = $('fs-title'), fsCrumb = $('fs-crumb'),
       fsSelectBtn = $('fs-select'), fsUp = $('fs-up');
 const fsState = {mode: 'file', filter: null, current: null, parent: null, selected: null, onChoose: null};
 function _pickSel(p) { fsState.selected = p; fsSel.classList.add('has'); fsSel.textContent = p; fsSelectBtn.disabled = false; }
-// _detectedIsos: [{path, retail}] from /tx/detect, Xenosaga Episode III
-// images only, the untouched retail image(s) first
+// _detectedIsos: [{path, retail, content, confirmed, note, build, disc}] from /tx/detect,
+// Xenosaga Episode III images only, the untouched retail image(s) first. content:
+// retail | modified (retail ids, but the whole image differs from the retail disc: a
+// texture/data mod) | checking (the whole-image read is not done yet) | changed | error
 function _renderQuickPick() {
   const isos = fsState.filter === 'iso' ? _detectedIsos : [];
   if (fsState.filter === 'iso' && _detecting && !isos.length) {
@@ -3089,28 +3462,42 @@ function _renderQuickPick() {
     const uniq = new Set(same.map(par)).size === same.length;
     return '  (in ' + (uniq ? par(p) : basename(dirname(dirname(p)))) + ')';
   };
+  const isProto = (d) => /prototype/i.test(d.build || '');
+  // only a disc whose whole image was compared with the retail one is marked as untouched
+  const sureOf = (d) => !!d.retail && !isProto(d) && (d.confirmed || d.content === 'retail');
   const link = (d) => {
     const nm = basename(d.path);
-    const proto = /prototype/i.test(d.build || '');
-    const label = (d.retail && !proto ? '✓ ' : '') + nm + (d.retail ? where(d.path) : '  (in ' + basename(dirname(d.path)) + ')');
-    const a = h('a', {class: d.retail && !proto ? 'retail' : 'copy', text: label,
-      title: d.path + (d.build ? '\n' + d.build + ' build' : '') + (proto ? '\nthe press prototype: it can be read, but a translation is meant for the retail discs'
-        : d.retail ? '\na retail disc: its executables and file index match a retail build (a same-size change inside a file would not show). Translate from this one'
-        : d.retail === false ? '\nits executables or file index differ from every retail build (a translated or modded copy): not for translating from'
-        : '\nnot checked (the disc check did not run): it may be retail or a changed copy')});
-    if (d.build && d.retail) a.appendChild(h('small', {text: d.build}));
+    const proto = isProto(d), sure = sureOf(d);
+    const checking = d.content === 'checking', modded = d.content === 'modified';
+    const label = (sure ? '✓ ' : '') + nm + (d.retail ? where(d.path) : '  (in ' + basename(dirname(d.path)) + ')') +
+      (checking ? '  (checking…)' : modded ? '  (texture/data-modded copy)' : d.content === 'error' ? '  (could not be checked)' : '');
+    const why = proto ? '\nthe press prototype: it can be read, but a translation is meant for the retail discs'
+      : checking ? '\nits executable and file index are the retail ones; the whole image is still being compared with the retail disc'
+      : sure ? '\nthe untouched retail disc: the whole image is the retail one. Translate from this one'
+      : d.retail && d.content === 'error' ? '\nits executable and file index are the retail ones; the whole image could not be read, so it is not known to be untouched'
+      : modded ? '\na texture/data-modded copy: the executable and file index are the retail ones, other bytes differ. A build from it carries those changes into the output'
+      : d.retail === false ? '\nits executables or file index differ from every retail build (a translated or modded copy): not for translating from'
+      : '\nnot checked (the disc check did not run): it may be retail or a changed copy';
+    // the name in its own span: it is what the ellipsis shortens, never the USA / Japan tag after it
+    const a = h('a', {class: (sure ? 'retail' : 'copy') + (fsState.selected === d.path ? ' selected' : ''),
+      title: d.path + (d.build ? '\n' + d.build + ' build' : '') + why + (d.note && !sure ? '\n' + d.note : '')});
+    a.appendChild(h('span', {class: 'qn', text: label}));
+    // which disc it is, whatever the file is called (USA Disc 1, Japan Disc 2…)
+    if (d.disc || (d.build && d.retail)) a.appendChild(h('small', {text: d.disc || d.build}));
     a.addEventListener('click', () => { fsQuick.querySelectorAll('a').forEach(x => x.classList.remove('selected')); a.classList.add('selected'); _pickSel(d.path); });
     a.addEventListener('dblclick', () => { fsState.selected = d.path; chooseAndClose(); });
     return a;
   };
-  const isProto = (d) => /prototype/i.test(d.build || '');
-  const ret = isos.filter(d => d.retail && !isProto(d)), other = isos.filter(d => d.retail === false || (d.retail && isProto(d)));
+  const ret = isos.filter(sureOf), maybe = isos.filter(d => d.retail && !isProto(d) && !sureOf(d));
+  const other = isos.filter(d => d.retail === false || (d.retail && isProto(d)));
   const unchecked = isos.filter(d => d.retail == null);
-  fsQuick.replaceChildren(
-    ret.length ? h('div', {class: 'qrow'}, h('span', {text: 'Retail discs found:'}), ...ret.map(link)) :
-      h('div', {class: 'qrow'}, h('span', {text: 'No retail Xenosaga III disc found nearby: browse to it below'})),
+  fsQuick.replaceChildren(...[
+    ret.length ? h('div', {class: 'qrow'}, h('span', {text: 'Untouched retail discs:'}), ...ret.map(link)) :
+      maybe.length || unchecked.length ? null : h('div', {class: 'qrow'}, h('span', {text: 'No retail Xenosaga III disc found nearby: browse to it below'})),
+    maybe.length ? h('div', {class: 'qrow'}, h('span', {text: 'Retail executable, whole image not confirmed yet:'}), ...maybe.map(link)) : null,
     other.length ? h('div', {class: 'qrow'}, h('span', {text: 'Prototype and changed copies (not for translating from):'}), ...other.map(link)) : null,
-    unchecked.length ? h('div', {class: 'qrow'}, h('span', {text: 'Disc images not checked:'}), ...unchecked.map(link)) : null);
+    unchecked.length ? h('div', {class: 'qrow'}, h('span', {text: 'Disc images not checked:'}), ...unchecked.map(link)) : null,
+    h('div', {class: 'qrow'}, h('span', {class: 'qhint', text: 'Click a disc, then Select. A double-click opens it at once.'}))].filter(Boolean));
 }
 function openPicker({mode, filter, startPath, title, onChoose}) {
   Object.assign(fsState, {mode, filter: filter || null, current: null, parent: null, selected: null, onChoose});
@@ -3186,7 +3573,10 @@ $('fs-path').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.pre
 function pickIso() {
   $('fs-path').value = '';
   openPicker({mode: 'file', filter: 'iso', title: 'Step 1 · an untouched Xenosaga III disc image (.iso), either disc',
-    startPath: dirname($('iso').value), onChoose: (p) => { $('iso').value = p; updateOutDefault(); loadCatalog(); }});
+    startPath: dirname($('iso').value), onChoose: async (p) => {
+      // the open project's last edits go into it before another disc is read
+      if (!(await flushSave())) { toast('Your edits to ' + basename(S.projPath) + ' could not be saved, so the discs were not changed. Fix the save (Backups → Save a copy) first.', true); return; }
+      $('iso').value = p; updateOutDefault(); loadCatalog(); }});
 }
 function pickProject() {
   $('fs-path').value = '';
@@ -3260,10 +3650,10 @@ $('btn-check').addEventListener('click', async () => {
   b.title = 'The first check after opening the discs reads them (about 25 s); later ones are quick';
   try {
     const pf = await checkProject();
-    if (pf && pf.ok) toast('Whole project checked: ' + fmtN(pf.edits) + ' translation(s), ' +
+    if (pf && pf.ok) toast('Whole project checked: ' + plural(pf.edits, 'translation') + ', ' +
       (pf.script ? 'nothing refused so far (lines with new letters are checked by the build itself)' : 'nothing the build would refuse') +
-      (pf.notes.length ? ' · ' + pf.notes.join(' · ') : ''));
-  } finally { b.disabled = false; b.textContent = label; b.title = 'Run the build\'s own checks over the whole project (keywords, locks, every family\'s rules), without writing anything'; }
+      (pf.notes.length ? ' · ' + pf.notes.join(' · ') : ''), false, 8000);    // (an answer to a question: it stays a while)
+  } finally { b.textContent = label; b.disabled = false; updateSteps(); }
 });
 $('out').addEventListener('input', () => { $('out').dataset.touched = '1'; });
 document.addEventListener('keydown', (e) => {
@@ -3318,7 +3708,11 @@ document.addEventListener('keydown', (e) => {
     focusBox();
   }
 });
-window.addEventListener('beforeunload', (e) => { if (S.dirty) { saveProject(); e.preventDefault(); e.returnValue = ''; } });
+// unsaved edits, or lines typed with no project open (kept only in this page)
+window.addEventListener('beforeunload', (e) => {
+  const pend = hasPending(S.pending) || Object.values(S.pendingAll || {}).some(hasPending);
+  if (S.dirty || pend) { if (S.dirty) saveProject(); e.preventDefault(); e.returnValue = ''; }
+});
 
 // ------------------------------------------------------------------ boot
 (async () => {
@@ -3332,12 +3726,23 @@ window.addEventListener('beforeunload', (e) => { if (S.dirty) { saveProject(); e
   // disc detection runs beside the rest of the start-up (it does not hold up a
   // recalled disc's catalog); a picker opened meanwhile fills in when it ends
   (async () => {
-    try { _detectedIsos = (await getJson('/tx/detect')).discs || []; }
+    // the disc open (or about to be) is compared with the retail one first
+    const ask = () => '/tx/detect?iso=' + encodeURIComponent(S.iso || new URLSearchParams(location.search).get('iso') || recall('iso', '') || '');
+    try { _detectedIsos = (await getJson(ask() + '&wait=1')).discs || []; }
     catch (_) {
       try { _detectedIsos = ((await getJson('/detect')).isos || []).map(p => ({path: p, retail: null})); } catch (_) {}
     }
     _detecting = false;
     if (!fsModal.hidden) _renderQuickPick();
+    // a whole-image check still running (the first time each disc is seen): ask again
+    // until none is, for at most 5 minutes. Each of these asks waits up to 20 s on the
+    // server (txserver.DETECT_WAIT) for a read to end, so the limit is wall-clock time
+    const detectUntil = Date.now() + 5 * 60 * 1000;
+    while (Date.now() < detectUntil && _detectedIsos.some(d => d.content === 'checking')) {
+      await new Promise(r => setTimeout(r, 2000));
+      try { _detectedIsos = (await getJson(ask())).discs || _detectedIsos; } catch (_) { break; }
+      if (!fsModal.hidden) _renderQuickPick();
+    }
   })();
   // /editor?iso=PATH&project=PATH opens straight into that disc and project
   const qp = new URLSearchParams(location.search);
@@ -3354,3 +3759,157 @@ window.addEventListener('beforeunload', (e) => { if (S.dirty) { saveProject(); e
 </body>
 </html>
 """
+
+
+def selftest() -> int:
+    """The page's script parses (``node --check``) and its rules (the block from
+    "// ---- page rules" to "// ---- end page rules") do what the editor says:
+    what a check result shows, which tree nodes Simple leaves out, where lines
+    typed with no project go, when a project is read-only. Needs node; without
+    it the checks are skipped (and say so)."""
+    import json
+    import re
+    import shutil
+    import subprocess
+    import tempfile
+    from pathlib import Path
+    ok = True
+
+    def chk(cond, what):
+        nonlocal ok
+        print(("ok   " if cond else "FAIL ") + what)
+        ok = ok and bool(cond)
+
+    js = EDITOR_HTML.split("<script>", 1)[1].split("</script>", 1)[0]
+    js = js.replace("__TX_TOKEN__", "t").replace("__TX_FAKE__", "false").replace("__TX_SPEAKERS__", "{}")
+    chk("startsWith('/[')" not in js and "ASCII only" not in js and "battle font" not in js,
+        "no Episode I leftovers: no '/[' token class, no battle-font or ASCII-only chip")
+    m = re.search(r'<a class="back" href="(https://[^"]+/docs/TRANSLATING-GUIDE\.md)" target="_blank" rel="noopener"', EDITOR_HTML)
+    chk(m is not None and '<a class="back" href="/">&larr; Extractor cards</a>' in EDITOR_HTML,
+        "the header links the beginner's guide in a new tab (rel=noopener), next to the way back to the cards")
+    import txserver
+    names = dict(re.findall(r"'([0-9a-f]{40})': '([^']+)'", js.split("const DISC_NAMES = {", 1)[1].split("};", 1)[0]))
+    chk(names == txserver.RETAIL_SETS, f"the page names the disc sets as the server does ({len(names)} sets)")
+    node = shutil.which("node")
+    if not node:
+        print("skip  node is not installed: the page's script is not run")
+        print("selftest", "passed" if ok else "FAILED")
+        return 0 if ok else 1
+    with tempfile.TemporaryDirectory() as tmp:
+        page = Path(tmp) / "page.js"
+        page.write_text(js, encoding="utf-8")
+        r = subprocess.run([node, "--check", str(page)], capture_output=True, text=True)
+        chk(r.returncode == 0, "the page's script parses" + (": " + r.stderr.strip()[:300] if r.returncode else ""))
+        a = js.index("// ---- page rules (")
+        b = js.index("// ---- end page rules", a)
+        rules = ("const S = {adv: false, showHidden: false, pending: null, pendingRid: undefined};\n"
+                 "function isVisibleRow(r) { return (S.adv && S.showHidden) || !r.hide; }\n" + js[a:b] + r"""
+const out = {};
+const nl = pageCheck({cat: 'Menu text'}, {errors: [], warnings: ['7 new letter(s): the byte count is an estimate until the build places them', 'other'], px: null});
+out.nl = [nl.warnings, nl.notes.length];
+out.tm = [tmChoiceMismatch({use: 'choice', src: 'Yes\nNo'}, 'CAMBIO'), tmChoiceMismatch({use: 'choice', src: 'Yes\nNo'}, 'Sí\nNo'),
+          tmChoiceMismatch({use: 'box', src: 'Yes\nNo'}, 'x'), tmChoiceMismatch({use: 'choice', src: 'Yes\nNo'}, '')];
+const hid = [{hide: 'x'}, {hide: 'y'}], lck = [{lock: 'x'}], mix = [{lock: 'x'}, {}];
+out.tree = [nodeShown(hid), nodeShown(lck), nodeShown(mix), nodeShown([])];
+S.adv = true; out.treeAdv = [nodeShown(hid), nodeShown(lck)];
+S.showHidden = true; out.treeAll = [nodeShown(hid), nodeShown([])];
+// typed on set A with no project, then set B, then A again
+switchPending('A'); S.pending = {'sb:1': 'Hola', 'sb:2': ''}; S.pendingRid = 'A';
+const sw1 = switchPending('B');
+out.p1 = [sw1.aside, sw1.from, S.pending, S.pendingRid];
+S.pending = {'sb:9': 'B line'};
+const sw2 = switchPending('A');
+out.p2 = [sw2.back, sw2.aside, JSON.stringify(S.pending), Object.keys(S.pendingAll).join(',')];
+const sw3 = switchPending('A');
+out.p3 = [sw3.aside, sw3.back, JSON.stringify(S.pending)];
+// a project and the discs open
+const US = '048d1bde644abb4b13b446808083f2f66734302e', US1 = 'e22e583c46000ff652c2f3fcb4b3fa615fdfcfb2',
+      US2 = 'bfb5226046c295dfecbe9b831194d25b0668715c', JP = 'fa155bdcdf1ab4a2fe7e2e7cda360e5e91ea4818';
+const mm = (rid, lone, prid) => { S.rid = rid; S.ridLone = lone; S.proj = prid === null ? null : {retail_id: prid}; return projMismatch(); };
+out.mm = [mm(US, [US1, US2], US), mm(JP, [], US), mm(US, [US1, US2], US1), mm(US1, [], US), mm('fake', [], US), mm(US, [], ''), mm(US, [], null)];
+out.names = [discName(US), discName(US1), discName('0123456789abcdef')];
+out.face = [facePx({use: 'event', px: 344}), facePx({use: 'event', px: 400}), facePx({use: 'event', px: 469}),
+            facePx({use: 'box', px: 426}), facePx({use: 'event', px: null})];
+console.log(JSON.stringify(out));
+""")
+        t = Path(tmp) / "rules.js"
+        t.write_text(rules, encoding="utf-8")
+        r = subprocess.run([node, str(t)], capture_output=True, text=True)
+        got = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
+        chk(got is not None, "the page rules run" + ("" if got is not None else ": " + r.stderr.strip()[:300]))
+        if got is not None:
+            chk(got["nl"] == [["other"], 1], f"the new-letter byte estimate is a note, not a warning ({got['nl']})")
+            chk(got["tm"] == [True, False, False, False],
+                f"a choice with the wrong line count is told apart for translation memory ({got['tm']})")
+            chk(got["tree"] == [False, False, True, False] and got["treeAdv"] == [False, True] and got["treeAll"] == [True, False],
+                f"the tree leaves out nodes with nothing to translate (Simple) or nothing to show "
+                f"({got['tree']}, {got['treeAdv']}, {got['treeAll']})")
+            chk(got["p1"] == [1, "A", None, "B"], f"lines typed on one disc set are put aside when another opens ({got['p1']})")
+            chk(got["p2"] == [1, 1, '{"sb:1":"Hola","sb:2":""}', "B"],
+                f"they come back when their discs open again, and the other set's lines go aside ({got['p2']})")
+            chk(got["p3"] == [0, 0, '{"sb:1":"Hola","sb:2":""}'], f"opening the same set again keeps them ({got['p3']})")
+            chk(got["mm"] == [False, True, False, True, False, False, False],
+                f"a project of another disc set is read-only; one made while a disc of this set was alone is not; "
+                f"a project for both discs is, while one disc is open alone ({got['mm']})")
+            chk(got["names"][0] == "USA Disc 1 + Disc 2" and got["names"][1] == "USA Disc 1 alone"
+                and "0123456789" in got["names"][2], f"disc sets are named in words ({got['names']})")
+            chk(got["face"] == [True, True, False, False, False],
+                f"a voiced line with a guide below 469 px is told apart as one beside a portrait ({got['face']})")
+        # Start of the game: rows in play order, a row on two screens under both, unknown ids left out;
+        # the tree draws a pictures-only screen, and leaves out one with nothing to translate (Simple)
+        a2 = js.index("const START_KEY")
+        b2 = js.index("\nlet treeT", a2)
+        st = r"""
+const S = {byId: new Map([['x', {id: 'x'}], ['y', {id: 'y'}], ['z', {id: 'z'}], ['q', {id: 'q', hide: 'h'}]]),
+  nodeRows: new Map(), sel: {cat: null, grp: null},
+  start: {screens: [{name: 'T', how: 't', ids: [], more: []}, {name: 'A', how: 'a', ids: ['y', 'x', 'gone'], more: ['z']},
+                    {name: 'B', how: 'b', ids: ['y'], more: []}, {name: 'H', how: 'h', ids: ['q'], more: []},
+                    {name: 'E', how: 'e', ids: [], more: []}],
+          pictures: [{screen: 'T', file: 'f', seen: 'NEW GAME'}]}};
+const el = (text, n) => ({text, n, title: '', querySelector: () => ({appendChild() {}})});
+const h = (tag, attrs, ...kids) => el(((attrs || {}).text || '') + kids.map(k => typeof k === 'string' ? k : k ? k.text : '').join(''));
+const nodeShown = (list) => list.some(r => !r.hide && !r.lock);
+const node = (cls, label, list) => el(label, list.length);
+""" + js[a2:b2] + r"""
+indexStart();
+const nodes = []; renderStartNodes(nodes, node);
+const out = {list: S.startList.map(r => r.id).join(''), a: S.nodeRows.get(START_KEY + '\u0000A').map(r => r.id).join(''),
+  b: S.nodeRows.get(START_KEY + '\u0000B').map(r => r.id).join(''), of: S.screenOf.get('y'),
+  pics: [startPictures('T').length, startPictures('A').length, startPictures().length],
+  drawn: nodes.map(n => n.text + (n.n === undefined ? '' : ':' + n.n)), tip: nodes[3].title};
+S.sel = {cat: START_KEY, grp: 'B'}; out.sel = [startSelOk()];
+S.sel = {cat: START_KEY, grp: 'gone'}; out.sel.push(startSelOk());
+S.sel = {cat: START_KEY, grp: 'H'}; const shown = []; renderStartNodes(shown, node); out.selH = shown.map(n => n.text).includes('H');
+S.sel = {cat: null, grp: null}; S.start = null; indexStart();
+const none = []; renderStartNodes(none, node); out.none = [none.length, S.startList.length, S.screenOf.size];
+console.log(JSON.stringify(out));
+"""
+        t = Path(tmp) / "start.js"
+        t.write_text(st, encoding="utf-8")
+        r = subprocess.run([node, str(t)], capture_output=True, text=True)
+        got = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
+        chk(got is not None, "the Start of the game code runs" + ("" if got is not None else ": " + r.stderr.strip()[:300]))
+        if got is not None:
+            chk(got["list"] == "yxzq" and got["a"] == "yxz" and got["b"] == "y" and got["of"] == ["A", "B"],
+                f"Start of the game: rows in play order, a Yes/No row under both its screens, unknown ids left out "
+                f"({got['list']}, {got['a']}, {got['b']}, {got['of']})")
+            chk(got["drawn"] == ["Start of the game", "First screens, in play order:4", "Tpictures only", "A:3", "B:1",
+                                 "Not in this editor: pictures…"] and got["tip"] == "A — a",
+                f"the tree draws each screen with its rows, a pictures-only screen, the pictures link; not a screen with "
+                f"nothing to translate, nor an empty one ({got['drawn']}, {got['tip']!r})")
+            chk(got["pics"] == [1, 0, 1] and got["sel"] == [True, False] and got["selH"] is True
+                and got["none"] == [0, 0, 0],
+                f"pictures by screen; a selected screen stays drawn, one the catalog lacks is let go; no table, no group "
+                f"({got['pics']}, {got['sel']}, {got['selH']}, {got['none']})")
+    print("selftest", "passed" if ok else "FAILED")
+    return 0 if ok else 1
+
+
+self_test = selftest
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["selftest"]:
+        sys.exit(selftest())
+    print(__doc__)

@@ -14,8 +14,8 @@ project is pinned to (``retail_id``).
 Three text interchange formats live here so the server and the page agree
 on one definition:
 
-* TSV: ``id <TAB> source <TAB> translation`` with ``\\n``, ``\\t`` and
-  ``\\\\`` escapes, for spreadsheets and CAT tools.
+* TSV: ``id <TAB> source <TAB> translation <TAB> state`` with ``\\n``, ``\\t``
+  and ``\\\\`` escapes, for spreadsheets and CAT tools (three columns are read too).
 * The numbered "group paste" block used by the editor's "Copy group for
   translation" / "Paste translations into group" buttons: one line per
   string, ``[n] text``, with internal line breaks written as ``⏎``. Machine
@@ -34,6 +34,8 @@ import os
 import re
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
@@ -62,12 +64,190 @@ def retail_id(iso_path: str) -> str:
     still invisible; nothing short of hashing the whole image catches that.
     Either disc of a pair gives the same id; a disc opened alone gives
     another (its catalog lacks the other disc's subtitles). Read-only.
+    ``image_check`` reads a whole image once to catch the in-place change.
     """
     import txdiscs
     try:
         return txdiscs.retail_id(iso_path)
     except (txdiscs.DiscError, OSError) as exc:
         raise ProjectError(str(exc)) from None
+
+
+# ---------------------------------------------------------------------------
+# untouched or not: the whole image against the retail disc
+# ---------------------------------------------------------------------------
+
+# An image's own id (``txdiscs.own_id``: the id a disc has when it is found alone)
+# -> (image size, whole-image CRC32, name) of the untouched retail Episode III discs.
+# Computed here from each image on 2026-11-28; size, CRC-32, MD5 and SHA-1 are the ones
+# Redump lists (redump.org/disc/754, 755, 3546 and 3547). retail_id alone cannot tell a
+# texture mod from retail: an in-place, same-length change of an object leaves it as it
+# was. The May 2006 prototype is not a retail disc and has no entry.
+RETAIL_IMAGES = {
+    "e22e583c46000ff652c2f3fcb4b3fa615fdfcfb2": (3923804160, 0xCFD0D722, "USA Disc 1"),
+    "bfb5226046c295dfecbe9b831194d25b0668715c": (4515954688, 0x1855B442, "USA Disc 2"),
+    "e9c8e91e48efc3026d816d5ffddd966f547eb362": (4064051200, 0x10754B23, "Japan Disc 1"),
+    "cc23b4a484221f9336eb5cd9f80b225e2962ec9a": (4627333120, 0xAE733DB6, "Japan Disc 2"),
+}
+IMAGE_CHECK_FILE = "image-check-v1.json"       # in the editor's cache folder (txcache)
+IMAGE_CHECK_CACHE: Optional[Path] = None       # a path here replaces it (the self-tests)
+_IMAGE_CHECKS: Dict[str, dict] = {}
+_IMAGE_LOCKS: Dict[str, threading.Lock] = {}
+_IMAGE_LOCKS_GUARD = threading.Lock()
+_IMAGE_SAVE_LOCK = threading.Lock()          # the cache file's read-modify-write (a small JSON)
+
+
+def _image_check_path() -> Path:
+    if IMAGE_CHECK_CACHE is not None:
+        return Path(IMAGE_CHECK_CACHE)
+    import txcache
+    return txcache.plain_path(IMAGE_CHECK_FILE)
+
+
+def _image_stamp(path: str) -> str:
+    """path|size|mtime_ns|inode: a file changed in place, or replaced, gets a new stamp."""
+    p = Path(path).expanduser().resolve()
+    st = p.stat()
+    return f"{p}|{st.st_size}|{st.st_mtime_ns}|{st.st_ino}"
+
+
+def image_crc32(path: str, progress=None) -> int:
+    """CRC32 of the whole image (read-only; 0.9 s measured for a 3.9 GB image already
+    in the file cache, a few seconds from an SSD, minutes from a slow disk).
+    ``progress(done, total)`` is called every 256 MB."""
+    import zlib
+    total = os.path.getsize(path)
+    crc, done, step = 0, 0, 8 << 20
+    with open(path, "rb") as fh:
+        while True:
+            b = fh.read(step)
+            if not b:
+                break
+            crc = zlib.crc32(b, crc)
+            done += len(b)
+            if progress and done % (256 << 20) < step:
+                progress(done, total)
+    return crc & 0xFFFFFFFF
+
+
+def _load_image_checks() -> Dict[str, dict]:
+    try:
+        with open(_image_check_path(), "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_image_check(stamp: str, res: dict) -> None:
+    with _IMAGE_SAVE_LOCK:
+        _save_image_check_locked(stamp, res)
+
+
+def _save_image_check_locked(stamp: str, res: dict) -> None:
+    try:
+        data = _load_image_checks()
+        data[stamp] = res
+        if len(data) > 64:                    # stale stamps (moved or changed images)
+            for k in list(data)[:len(data) - 64]:
+                del data[k]
+        dst = _image_check_path()
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=str(dst.parent), prefix="xs3tx-", suffix=".tmp")
+    except OSError:
+        return
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        for attempt in (0, 1):
+            try:
+                os.replace(tmp, dst)
+                tmp = None
+                break
+            except PermissionError:
+                # Windows: another kit or a virus scanner has the cache open; try once more
+                if attempt:
+                    raise
+                time.sleep(0.2)
+    except OSError:
+        pass                                  # only a cache: the next check reads the image again
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
+def cached_image_check(iso_path: str) -> Optional[dict]:
+    """The ``image_check`` verdict already known for this file as it is now (memory,
+    then the disk cache), else None. Never reads the image."""
+    try:
+        stamp = _image_stamp(iso_path)
+    except OSError:
+        return None
+    got = _IMAGE_CHECKS.get(stamp)
+    if got is None:
+        got = _load_image_checks().get(stamp)
+        if isinstance(got, dict) and got.get("state") in ("retail", "modified", "unknown"):
+            _IMAGE_CHECKS[stamp] = got
+        else:
+            got = None
+    return dict(got) if got else None
+
+
+def image_check(iso_path: str, own: Optional[str] = None, progress=None) -> dict:
+    """Is this image byte for byte the untouched retail disc its own id names?
+    -> {"state": "retail" | "modified" | "unknown", "name", "crc", "message"}.
+
+    ``own`` = ``txdiscs.own_id(iso_path)`` when the caller has it. "unknown": the
+    id is not one of RETAIL_IMAGES (a changed executable or index: already not
+    retail, nothing more to read; or the prototype). "modified": the size, or the
+    whole-image CRC32, differs from the retail disc's (a texture or other in-place
+    mod). The whole image is read once per file state (path, size, mtime, inode;
+    kept in the editor's cache folder); two threads asking about one file share
+    one read, other files are not held up."""
+    got = cached_image_check(iso_path)
+    if got is not None:
+        return got
+    stamp = _image_stamp(iso_path)
+    with _IMAGE_LOCKS_GUARD:
+        lk = _IMAGE_LOCKS.setdefault(stamp, threading.Lock())
+    try:
+        with lk:                                   # one read per file; other files go on
+            got = cached_image_check(iso_path)
+            if got is not None:
+                return got
+            if own is None:
+                import txdiscs
+                try:
+                    own = txdiscs.own_id(iso_path)
+                except (txdiscs.DiscError, OSError) as exc:
+                    raise ProjectError(str(exc)) from None
+            size = int(stamp.rsplit("|", 3)[1])
+            rec = RETAIL_IMAGES.get(own)
+            if rec is None:
+                res = {"state": "unknown", "name": "", "crc": "",
+                       "message": "not an untouched retail image (its executable or file index differ)"}
+            elif size != rec[0]:
+                res = {"state": "modified", "name": rec[2], "crc": "",
+                       "message": f"a changed copy of {rec[2]}: {size:,} bytes, the retail image is {rec[0]:,}"}
+            else:
+                crc = image_crc32(iso_path, progress)
+                if crc == rec[1]:
+                    res = {"state": "retail", "name": rec[2], "crc": f"{crc:08X}",
+                           "message": f"untouched {rec[2]} (CRC32 {crc:08X}, as the retail disc)"}
+                else:
+                    res = {"state": "modified", "name": rec[2], "crc": f"{crc:08X}",
+                           "message": f"a changed copy of {rec[2]}: the executable and file index are the "
+                                      f"retail ones, other bytes differ (a texture or other in-place mod; "
+                                      f"CRC32 {crc:08X}, the retail image is {rec[1]:08X})"}
+            _IMAGE_CHECKS[stamp] = res
+            _save_image_check(stamp, res)
+    finally:
+        with _IMAGE_LOCKS_GUARD:
+            _IMAGE_LOCKS.pop(stamp, None)
+    return dict(res)
 
 
 # ---------------------------------------------------------------------------
@@ -201,7 +381,7 @@ def tsv_unescape(s: str) -> str:
     return "".join(out)
 
 
-TSV_HEADER = "id\tsource\ttranslation"
+TSV_HEADER = "id\tsource\ttranslation\tstate"
 
 
 def _unquote_cell(c: str) -> str:
@@ -217,7 +397,8 @@ def _unquote_cell(c: str) -> str:
 
 
 def export_tsv(project: dict, rows: Iterable[dict], only_translated: bool = False) -> str:
-    """One line per catalog row (locked rows skipped), header first."""
+    """One line per catalog row (locked rows skipped), header first. Columns:
+    id, source, translation, state ("done", "draft", or empty for no translation)."""
     tr = normalise(project)["translations"]
     lines = [TSV_HEADER]
     for r in rows:
@@ -226,32 +407,64 @@ def export_tsv(project: dict, rows: Iterable[dict], only_translated: bool = Fals
         t = tr.get(r["id"], {}).get("text", "")
         if only_translated and not t:
             continue
-        lines.append("\t".join((r["id"], tsv_escape(r.get("src", "")), tsv_escape(t))))
+        st = tr.get(r["id"], {}).get("state", "") if t else ""
+        lines.append("\t".join((r["id"], tsv_escape(r.get("src", "")), tsv_escape(t), st)))
     return "\n".join(lines) + "\n"
 
 
 def import_tsv(text: str, project: dict, rows: Optional[Iterable[dict]] = None,
                state: str = "draft") -> Tuple[dict, int, List[str]]:
-    """Apply a TSV (id, source, translation) to ``project``.
+    """Apply a TSV (id, source, translation[, state]) to ``project``.
 
     Lines with an empty translation are skipped (they do not clear work).
     With ``rows`` given, unknown or locked ids are reported and skipped, and
     a source column that no longer matches the catalog is reported as a
-    note but still imported. Returns (project, applied, problems).
+    note but still imported. Returns (project, applied, problems); a line
+    whose text the project already has is not counted.
+
+    The state an imported line gets:
+      - the text equals the project's text for that id: the state cell when
+        the file has one (so checked drafts can be marked done in the
+        spreadsheet), else the line keeps its state (a round trip through a
+        three-column file does not turn finished lines into drafts);
+      - the text differs from the project's text: ``state`` (a draft), since
+        it was changed outside the editor;
+      - the project has no text for the id: the state column when the file
+        has one ("done" or "draft"), else ``state``.
+    The translation is the 3rd column and the state the 4th (what export_tsv
+    writes), with or without the header row. A 4th cell that is empty gives no
+    state; one that is neither done nor draft is a note. Columns after the 4th
+    (a translator's notes) are left out, with one note. A tab is never game
+    text (export writes it as \\t), so no cell is ever joined to another. The
+    header row is skipped wherever it stands (a sorted sheet moves it).
     """
     out = normalise(project)
     known = {r["id"]: r for r in rows} if rows is not None else None
     problems: List[str] = []
     n = 0
+    extra: List[int] = []
     for ln, raw in enumerate(text.lstrip("\ufeff").splitlines(), 1):
-        if not raw.strip() or (ln == 1 and raw.strip().lower().startswith("id\t")):
+        if not raw.strip():
             continue
         cols = raw.split("\t")
+        head = [_unquote_cell(c).strip().lower() for c in cols[:2]]
+        if head == ["id", "source"] or (ln == 1 and head[:1] == ["id"]):
+            continue                    # the header row, wherever a sorted sheet put it
         if len(cols) < 3:
             problems.append(f"line {ln}: expected 3 tab-separated columns, got {len(cols)}")
             continue
         cols = [_unquote_cell(c) for c in cols]
-        rid, src, tr = cols[0].strip(), tsv_unescape(cols[1]), tsv_unescape("\t".join(cols[2:]))
+        col_state = None
+        if len(cols) >= 4:
+            cell = cols[3].strip().lower()
+            if cell in STATES:
+                col_state = cell
+            elif cell:
+                problems.append(f"line {ln}: state {cols[3].strip()!r} is not done or draft: that cell is left out "
+                                f"(a new line comes in as a draft, a line you already have keeps its state)")
+            if any(c.strip() for c in cols[4:]):
+                extra.append(ln)
+        rid, src, tr = cols[0].strip(), tsv_unescape(cols[1]), tsv_unescape(cols[2])
         if not tr:
             continue
         if known is not None:
@@ -266,9 +479,18 @@ def import_tsv(text: str, project: dict, rows: Optional[Iterable[dict]] = None,
                 problems.append(f"line {ln}: {rid} source differs from the disc (imported anyway)")
         have = out["translations"].get(rid)
         if have and have.get("text") == tr:
-            continue                       # the same text: its state (done, flagged…) is kept, nothing to count
-        out["translations"][rid] = {"text": tr, "state": state}
+            # the same text: nothing to count, unless the file's own state cell says otherwise
+            if col_state and col_state != have.get("state"):
+                out["translations"][rid] = {"text": tr, "state": col_state}
+                n += 1
+            continue
+        # changed outside the editor: a draft; new to the project: what the file says it is
+        out["translations"][rid] = {"text": tr, "state": state if have else (col_state or state)}
         n += 1
+    if extra:
+        problems.append(f"line {extra[0]}"
+                        + (f" and {len(extra) - 1} more" if len(extra) > 1 else "")
+                        + ": text after the state column (a notes column) was left out")
     return out, n, problems
 
 
@@ -348,6 +570,53 @@ def selftest(iso: Optional[str]) -> int:
     check(n4 == 2 and p4["translations"]["evt:a"]["text"] == 'Le "Club" U.M.N.'
           and p4["translations"]["ovl:b"]["text"] == '"Oui"',
           "TSV import undoes spreadsheet quoting and a BOM, keeps a plain quoted text")
+    # the state of an imported line
+    check(tsv.splitlines()[0] == "id\tsource\ttranslation\tstate" and "\tdone\n" in tsv,
+          "TSV export writes a state column")
+    base = new_project("fr", "x")
+    base["translations"]["evt:a"] = {"text": "Bonjour", "state": "done"}
+    base["translations"]["ovl:b"] = {"text": "Objet", "state": "done"}
+    old_tsv = "id\tsource\ttranslation\nevt:a\tHello\\nthere\tBonjour\novl:b\tItem\\tX\tArticle\n"
+    p5, n5, _ = import_tsv(old_tsv, base, rows)
+    check(n5 == 1 and p5["translations"]["evt:a"] == {"text": "Bonjour", "state": "done"}
+          and p5["translations"]["ovl:b"] == {"text": "Article", "state": "draft"},
+          f"TSV import (three columns): an unchanged line keeps its state, a changed line becomes a draft ({p5['translations']})")
+    p6, n6, _ = import_tsv(export_tsv(base, rows), new_project("fr", "x"), rows)
+    check(n6 == 2 and all(v["state"] == "done" for v in p6["translations"].values()),
+          "TSV export -> import into a new project keeps done lines done")
+    p7, n7, _ = import_tsv(export_tsv(base, rows).replace("Objet", "Article"), base, rows)
+    check(n7 == 1 and p7["translations"]["ovl:b"]["state"] == "draft" and p7["translations"]["evt:a"]["state"] == "done",
+          "TSV import: a text changed in the spreadsheet becomes a draft even when its state cell says done")
+    draft = new_project("fr", "x")
+    draft["translations"]["evt:a"] = {"text": "Bonjour", "state": "draft"}
+    p7b, n7b, _ = import_tsv(export_tsv(base, rows), draft, rows)
+    check(n7b == 2 and p7b["translations"]["evt:a"]["state"] == "done" and p7b["translations"]["ovl:b"]["state"] == "done",
+          "TSV import: a line with the same text takes the file's state cell (a draft marked done in the "
+          "spreadsheet); a new line takes the cell")
+    three = "\n".join("\t".join(ln.split("\t")[:3]) for ln in export_tsv(base, rows).split("\n"))
+    p7c, n7c, _ = import_tsv(three, draft, rows)
+    check(p7c["translations"]["evt:a"]["state"] == "draft",
+          "TSV import: with no state column a line with the same text keeps its state")
+    p8, _, probs8 = import_tsv("id\tsource\ttranslation\tstate\nevt:a\tHello\\nthere\tSalut\tmaybe\n", new_project(), rows)
+    check(p8["translations"]["evt:a"] == {"text": "Salut", "state": "draft"} and len(probs8) == 1,
+          "TSV import: an unknown state is a note and a draft, not part of the text")
+    p9, _, _ = import_tsv("evt:a\tHello\\nthere\tSalut\tdone\n", new_project(), rows)
+    check(p9["translations"]["evt:a"] == {"text": "Salut", "state": "done"},
+          "TSV import: rows pasted without the header keep a done/draft last cell as the state, not as text")
+    hdr = "id\tsource\ttranslation\tstate\n"
+    pa, _, pra = import_tsv(hdr + "evt:a\tHello\\nthere\tSalut\tdone\tcheck this\n", new_project(), rows)
+    pb, _, prb = import_tsv(hdr + "evt:a\tHello\\nthere\tSalut\tdone\t\n", new_project(), rows)
+    pc, _, prc = import_tsv("evt:a\tHello\\nthere\tSalut\t\n", new_project(), rows)
+    pd, nd, prd = import_tsv("evt:a\tHello\\nthere\tSalut\tdone\n" + hdr + "ovl:b\tItem\\tX\tObjet\tdraft\n",
+                             new_project(), rows)
+    pe, _, _ = import_tsv("evt:a\tHello\\nthere\tdone\n", new_project(), rows)
+    check(pa["translations"]["evt:a"] == {"text": "Salut", "state": "done"} and len(pra) == 1 and "left out" in pra[0]
+          and pb["translations"]["evt:a"] == {"text": "Salut", "state": "done"} and not prb
+          and pc["translations"]["evt:a"] == {"text": "Salut", "state": "draft"} and not prc
+          and nd == 2 and not prd and pd["translations"]["ovl:b"] == {"text": "Objet", "state": "draft"}
+          and pe["translations"]["evt:a"] == {"text": "done", "state": "draft"},
+          "TSV import: a notes column, an empty fifth or fourth cell and a header row that a sort moved never "
+          "reach the translation; a translation that is the word done stays text")
 
     items = [(1, "Bonjour.\nÇa va ?"), (2, "« Oui » ⟦0D⟧"), (3, "Fin")]
     block = format_group(items, "French")
@@ -371,14 +640,89 @@ def selftest(iso: Optional[str]) -> int:
     m, nm = merge(new_project(), p)
     check(nm == 1 and m["translations"] == p["translations"], "merge")
 
+    _image_check_tests(check)
     if iso:
-        import time
         t = time.time()
         rid = retail_id(iso)
         check(re.fullmatch(r"[0-9a-f]{40}", rid) is not None,
               f"retail_id {rid} ({time.time() - t:.2f} s)")
+        t = time.time()
+        ic = image_check(iso)
+        check(ic["state"] in ("retail", "modified", "unknown"),
+              f"image_check: {ic['state']}: {ic['message']} ({time.time() - t:.2f} s)")
     print("selftest", "passed" if ok else "FAILED")
     return 0 if ok else 1
+
+
+def _image_check_tests(check) -> None:
+    """image_check on small stand-in files (a fake RETAIL_IMAGES entry, a private cache)."""
+    import zlib
+    global IMAGE_CHECK_CACHE
+    saved = (IMAGE_CHECK_CACHE, dict(RETAIL_IMAGES), dict(_IMAGE_CHECKS), image_crc32)
+    reads = []
+
+    def counting(path, progress=None):
+        reads.append(path)
+        return saved[3](path, progress)
+    with tempfile.TemporaryDirectory() as td:
+        try:
+            IMAGE_CHECK_CACHE = Path(td) / "image-check.json"
+            _IMAGE_CHECKS.clear()
+            globals()["image_crc32"] = counting
+            body = bytes(range(256)) * 64
+            good, bad, short = (os.path.join(td, n) for n in ("good.iso", "tex.iso", "short.iso"))
+            for fp, data in ((good, body), (bad, body[:5000] + b"\xff" + body[5001:]), (short, body[:-2048])):
+                with open(fp, "wb") as fh:
+                    fh.write(data)
+            RETAIL_IMAGES["f" * 40] = (len(body), zlib.crc32(body), "Test Disc")
+            r = image_check(good, "f" * 40)
+            check(r["state"] == "retail" and len(reads) == 1, f"image_check: the untouched image is retail ({r['state']})")
+            r = image_check(bad, "f" * 40)
+            check(r["state"] == "modified" and "in-place" in r["message"],
+                  f"image_check: one changed byte, same size and retail id, is a changed copy ({r['state']})")
+            n = len(reads)
+            r = image_check(short, "f" * 40)
+            check(r["state"] == "modified" and len(reads) == n, "image_check: another size is a changed copy, without a read")
+            r = image_check(good, "0" * 40)
+            check(r["state"] == "retail" and len(reads) == n, "image_check: a known file state answers from the cache")
+            _IMAGE_CHECKS.clear()
+            r = image_check(bad, "f" * 40)
+            check(r["state"] == "modified" and len(reads) == n, "image_check: the disk cache survives a restart")
+            with open(good, "r+b") as fh:
+                fh.seek(100)
+                fh.write(b"\x00")
+            os.utime(good, ns=(os.stat(good).st_atime_ns, os.stat(good).st_mtime_ns + 10 ** 9))
+            r = image_check(good, "f" * 40)
+            check(r["state"] == "modified" and len(reads) == n + 1, "image_check: a file changed since is read again")
+            r = image_check(short, "0" * 40)
+            check(r["state"] == "modified", "image_check: the cache is per file state, not per retail id")
+            other = os.path.join(td, "other.iso")
+            with open(other, "wb") as fh:
+                fh.write(body)
+            r = image_check(other, "0" * 40)
+            check(r["state"] == "unknown" and len(reads) == n + 1, "image_check: an unknown retail id is not read")
+            # a cache write that fails (Windows: the file is open elsewhere) leaves no temp file
+            real_replace = os.replace
+            calls = []
+
+            def locked(a, b):
+                calls.append(a)
+                raise PermissionError(13, "the file is open in another program")
+            os.replace = locked
+            try:
+                _save_image_check("x|1|2|3", {"state": "retail"})
+            finally:
+                os.replace = real_replace
+            left = [f for f in os.listdir(td) if f.endswith(".tmp")]
+            check(not left and len(calls) == 2,
+                  f"image_check: a failed cache write is tried twice and leaves no temp file ({left})")
+        finally:
+            IMAGE_CHECK_CACHE = saved[0]
+            RETAIL_IMAGES.clear()
+            RETAIL_IMAGES.update(saved[1])
+            _IMAGE_CHECKS.clear()
+            _IMAGE_CHECKS.update(saved[2])
+            globals()["image_crc32"] = saved[3]
 
 
 def main(argv=None) -> int:

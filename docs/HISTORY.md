@@ -20,7 +20,8 @@ prototype marked "FOR PRESS ONLY".
 ## Dates on the discs
 
 Read on 2026-11-21 from each image: the executable's `Compiled on` date and
-time, and the creation time in the ISO 9660 volume descriptor.
+time, and the creation time in the ISO 9660 volume descriptor (the disc
+image's own header).
 
 | Build | Executable compiled | Volume created |
 |---|---|---|
@@ -49,7 +50,7 @@ Older dates inside the executable, the same on every build:
 | Aug 9 2005 and Sep 20 2005 | CRI's middleware builds (ADX, Sofdec and the rest; `Build:` strings) |
 | Jan 31 2006, 14:48:23 | one more `Build:` stamp, later than CRI's |
 | SDK 3.0 | Sony's libraries (`PsIIlibcdvd 3000`, `PsIIlibmc 3030` and others) |
-| `GCC2096` | the compiler tag: Sony's ee-gcc 2.96 |
+| `GCC2096` | the compiler tag: Sony's ee-gcc 2.96 (the program that turned the developers' source code into the executable) |
 
 So the middleware was frozen about ten months before the USA master.
 
@@ -66,7 +67,8 @@ So the middleware was frozen about ten months before the USA master.
 Disc 1 and Disc 2 of a retail pair carry the same executable byte for byte;
 only its file name differs, because the console tells the discs apart by it.
 The prototype's code is USA retail's with small changes: 8,599 of the 8,626
-functions of the main executable are identical after relocation, and the
+functions of the main executable are identical after relocation (once
+moved to the same addresses), and the
 rest differ in localisation text and glyph widths, the movie and disc-swap
 flow, and small fixes (measured 2026-11-05). What the prototype's *data* has
 that retail lost is in [FINDS.md](FINDS.md).
