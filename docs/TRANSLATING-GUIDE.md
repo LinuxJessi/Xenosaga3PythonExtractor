@@ -73,8 +73,7 @@ above).
 `Xenosaga3-Translation-Editor-<version>-win64.zip`, on the kit's
 [releases page](https://github.com/LinuxJessi/Xenosaga3PythonExtractor/releases):
 unzip it and double-click **Xenosaga-III-Translation-Editor**, with
-nothing else to install. The editor is new: the releases up to v0.2.4 do
-not have it yet, so use the source until a newer release is out.
+nothing else to install. The editor comes with v0.3.0 and later.
 
 To come back another day, double-click the same icon again. The editor
 opens at the same address each time (`http://localhost:21389/editor`),

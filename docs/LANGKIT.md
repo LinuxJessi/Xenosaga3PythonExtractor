@@ -157,7 +157,7 @@ text. The
 * **On its own:** the editor has its own download,
   `Xenosaga3-Translation-Editor-<version>-win64.zip`, on the
   [releases page](https://github.com/LinuxJessi/Xenosaga3PythonExtractor/releases)
-  from the next release on (v0.2.4 came before the editor).
+  from v0.3.0 on.
   On macOS, `python build.py --editor` builds
   `Xenosaga-III-Translation-Editor.app`. Double-click it and the editor opens
   in your browser, ready to go.
