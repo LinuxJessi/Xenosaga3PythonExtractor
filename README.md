@@ -34,6 +34,14 @@ page was made by the kit from the retail discs, or captured from the game
 running in PCSX2 (the PS2 emulator) from a disc the kit changed. Nothing is
 retouched.
 
+> **An AI project, made for people.** This kit was built with the help of
+> AI, and its whole purpose is to make human work possible: your own
+> translations, mods, art, videos and research. The goal is for more people to
+> do more things with Xenosaga, and to carry it to every corner of the world in
+> their own languages. It is not here to replace translators with machine
+> translation. AI projects don't have to be anti-human; this one is for the
+> people who love the game.
+
 This kit has two siblings, built the same way:
 [Episode I](https://github.com/LinuxJessi/Xenosaga1PythonExtractor) and
 [Episode II](https://github.com/LinuxJessi/Xenosaga2PythonExtractor).
